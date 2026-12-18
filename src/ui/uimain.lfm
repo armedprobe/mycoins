@@ -13,86 +13,128 @@ object FormMain: TFormMain
   Position = poScreenCenter
   LCLVersion = '4.8.0.0'
   OnCreate = FormCreate
-  object pnlTop: TPanel
+  object pnlTop: TTyPanel
     Left = 0
     Height = 40
     Top = 0
     Width = 945
     Align = alTop
-    BevelOuter = bvNone
-    ClientHeight = 40
-    ClientWidth = 945
+    StyleOverride = 'background: var(--form-bg); border-style: none; padding: 0px;'
     TabOrder = 0
-    object btnBuy: TButton
+    object btnBuy: TTyButton
       Left = 8
       Height = 32
       Top = 4
       Width = 96
       Action = actBuy
+      Caption = '&Покупка'
       BorderSpacing.Left = 8
       BorderSpacing.Top = 4
       BorderSpacing.Bottom = 4
+      Constraints.MinHeight = 32
+      StyleClass = 'success'
       TabOrder = 0
     end
-    object btnSell: TButton
+    object btnSell: TTyButton
       Left = 112
       Height = 32
       Top = 4
       Width = 96
       Action = actSell
+      Caption = 'П&родажа'
       BorderSpacing.Left = 8
       BorderSpacing.Top = 4
       BorderSpacing.Bottom = 4
+      Constraints.MinHeight = 32
+      StyleClass = 'danger'
       TabOrder = 1
     end
-    object btnDelete: TButton
+    object btnDelete: TTyButton
       Left = 216
       Height = 32
       Top = 4
       Width = 96
       Action = actDelete
+      Caption = '&Удалить'
       BorderSpacing.Left = 8
       BorderSpacing.Top = 4
       BorderSpacing.Bottom = 4
+      Constraints.MinHeight = 32
       TabOrder = 2
     end
-    object btnRefresh: TButton
+    object btnRefresh: TTyButton
       Left = 336
       Height = 32
       Top = 4
       Width = 96
       Action = actRefresh
+      Caption = 'О&бновить'
       BorderSpacing.Left = 24
       BorderSpacing.Top = 4
       BorderSpacing.Bottom = 4
+      Constraints.MinHeight = 32
       TabOrder = 3
     end
-    object cboBase: TComboBox
+    object cboPortfolio: TTyComboBox
+      Left = 737
+      Height = 32
+      Top = 4
+      Width = 128
+      Align = alRight
+      BorderSpacing.Top = 4
+      BorderSpacing.Right = 8
+      BorderSpacing.Bottom = 4
+      Constraints.MinHeight = 32
+      ItemIndex = 0
+      Items.Strings = (
+        'Все'
+        'Основной'
+      )
+      Style = csDropDownList
+      TabOrder = 4
+      Text = 'Все'
+      OnChange = cboPortfolioChange
+    end
+    object lblPortfolio: TTyLabel
+      Left = 665
+      Height = 32
+      Top = 4
+      Width = 64
+      Align = alRight
+      AutoSize = False
+      BorderSpacing.Top = 4
+      BorderSpacing.Right = 8
+      BorderSpacing.Bottom = 4
+      Caption = 'Портфель'
+      Layout = tlCenter
+    end
+    object cboBase: TTyComboBox
       Left = 817
-      Height = 25
+      Height = 32
       Top = 4
       Width = 120
       Align = alRight
       BorderSpacing.Top = 4
       BorderSpacing.Right = 8
       BorderSpacing.Bottom = 4
-      ItemHeight = 17
+      Constraints.MinHeight = 32
       ItemIndex = 1
       Items.Strings = (
         'byn'
         'usd'
       )
       Style = csDropDownList
-      TabOrder = 4
+      TabOrder = 5
       Text = 'usd'
       OnChange = cboBaseChange
     end
-    object lblBase: TLabel
-      Left = 765
+    object lblBase: TTyLabel
+      Left = 757
       Height = 32
       Top = 4
-      Width = 44
+      Width = 52
       Align = alRight
+      AutoSize = False
       BorderSpacing.Top = 4
       BorderSpacing.Right = 8
       BorderSpacing.Bottom = 4
@@ -100,12 +142,13 @@ object FormMain: TFormMain
       Layout = tlCenter
     end
   end
-  object sbMain: TStatusBar
+  object sbMain: TTyStatusBar
     Left = 0
-    Height = 23
-    Top = 617
+    Height = 24
+    Top = 616
     Width = 945
-    Panels = <>
+    Align = alBottom
+    SimplePanel = True
     SizeGrip = False
   end
   object mnuMain: TMainMenu
@@ -173,7 +216,7 @@ object FormMain: TFormMain
     object actEdit: TAction
       Category = 'Операции'
       Caption = 'Правка операции'
-      OnExecute = NotImplemented
+      OnExecute = actEditExecute
     end
     object actDelete: TAction
       Category = 'Операции'
@@ -205,6 +248,11 @@ object FormMain: TFormMain
     object actChangeBase: TAction
       Category = 'Сервис'
       Caption = 'Смена валюты'
+      OnExecute = NotImplemented
+    end
+    object actChangePortfolio: TAction
+      Category = 'Сервис'
+      Caption = 'Смена портфеля'
       OnExecute = NotImplemented
     end
     object actAbout: TAction

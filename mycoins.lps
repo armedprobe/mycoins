@@ -10,7 +10,7 @@
         <IsPartOfProject Value="True"/>
         <EditorIndex Value="-1"/>
         <CursorPos X="38" Y="12"/>
-        <UsageCount Value="33"/>
+        <UsageCount Value="34"/>
       </Unit>
       <Unit>
         <Filename Value="src\ui\uimain.pas"/>
@@ -19,8 +19,9 @@
         <HasResources Value="True"/>
         <ResourceBaseClass Value="Form"/>
         <UnitName Value="UIMain"/>
-        <CursorPos X="23" Y="146"/>
-        <UsageCount Value="33"/>
+        <TopLine Value="263"/>
+        <CursorPos X="26" Y="95"/>
+        <UsageCount Value="34"/>
         <Loaded Value="True"/>
         <LoadedDesigner Value="True"/>
       </Unit>
@@ -29,29 +30,34 @@
         <IsPartOfProject Value="True"/>
         <UnitName Value="UIMainData"/>
         <EditorIndex Value="-1"/>
-        <UsageCount Value="33"/>
+        <UsageCount Value="34"/>
       </Unit>
       <Unit>
         <Filename Value="src\ui\uinumfmt.pas"/>
         <IsPartOfProject Value="True"/>
         <UnitName Value="UINumFmt"/>
         <EditorIndex Value="-1"/>
-        <UsageCount Value="33"/>
+        <UsageCount Value="34"/>
       </Unit>
       <Unit>
         <Filename Value="src\ui\uipalette.pas"/>
         <IsPartOfProject Value="True"/>
         <UnitName Value="UIPalette"/>
-        <UsageCount Value="33"/>
+        <IsVisibleTab Value="True"/>
+        <EditorIndex Value="1"/>
+        <TopLine Value="26"/>
+        <CursorPos X="29" Y="42"/>
+        <UsageCount Value="34"/>
+        <Loaded Value="True"/>
       </Unit>
       <Unit>
         <Filename Value="src\ui\uigrid.pas"/>
         <IsPartOfProject Value="True"/>
         <UnitName Value="UIGrid"/>
-        <IsVisibleTab Value="True"/>
-        <EditorIndex Value="1"/>
-        <CursorPos X="20" Y="188"/>
-        <UsageCount Value="33"/>
+        <EditorIndex Value="2"/>
+        <TopLine Value="209"/>
+        <CursorPos X="31" Y="9"/>
+        <UsageCount Value="34"/>
         <Loaded Value="True"/>
       </Unit>
       <Unit>
@@ -82,6 +88,7 @@
       <List Name="CommandLineParameters" Count="1">
         <Item1 Value="-vst-spike"/>
       </List>
+      <List Name="WorkingDirectory" Type="File" Count="1"/>
     </HistoryLists>
   </ProjectSession>
 </CONFIG>

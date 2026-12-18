@@ -1,3 +1,11 @@
+Table portfolio {
+  portfolio_id integer [pk, increment]
+  name         text    [not null, unique, note: 'подпись для UI']
+  note         text
+
+  Note: 'Портфель. «Основной» создаётся вместе со схемой. Удалить портфель со сделками нельзя.'
+}
+
 Table coinref {
   coin_id  text [pk, note: 'CoinGecko id: ripple, shiba-inu']
   symbol   text [note: 'не уникален, только для отображения']
@@ -16,6 +24,7 @@ Table curref {
 
 Table purchase {
   purchase_id integer   [pk, increment]
+  portfolio_id integer  [ref: > portfolio.portfolio_id, not null]
   coin_id     text      [ref: > coinref.coin_id, not null]
   occurred_on datetime  [note: 'YYYY-MM-DD']
   cur_id      text      [ref: > curref.cur_id, not null, note: 'валюта покупки']
@@ -27,6 +36,7 @@ Table purchase {
   note        text
 
   indexes {
+    (portfolio_id, coin_id)
     (occurred_on, purchase_id)
     coin_id
   }
@@ -34,6 +44,7 @@ Table purchase {
 
 Table sale {
   sale_id     integer   [pk, increment]
+  portfolio_id integer  [ref: > portfolio.portfolio_id, not null]
   coin_id     text      [ref: > coinref.coin_id, not null]
   occurred_on datetime  [note: 'YYYY-MM-DD']
   cur_id      text      [ref: > curref.cur_id, not null, note: 'валюта продажи']
@@ -45,6 +56,7 @@ Table sale {
   note        text
 
   indexes {
+    (portfolio_id, coin_id)
     (occurred_on, sale_id)
     coin_id
   }

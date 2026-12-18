@@ -17,6 +17,11 @@ type
   TOpRow = record
     Kind: TOpKind;
     OccurredOn: string;   // YYYY-MM-DD
+    CoinID: string;
+    Portfolio: string;
+    CurID: string;        // валюта сделки
+    BaseCurID: string;    // базовая валюта
+    Note: string;
     Qty: Int64;           // 1e8
     Price: Int64;         // 1e8, в валюте сделки
     Fee: Int64;           // 1e4, в валюте сделки
@@ -27,7 +32,7 @@ type
 
   TOpRows = array of TOpRow;
 
-  TPortfolioRow = record
+  TPositionRow = record
     CoinID: string;
     Symbol: string;
     Name: string;
@@ -39,9 +44,9 @@ type
     Ops: TOpRows;
   end;
 
-  TPortfolioRows = array of TPortfolioRow;
+  TPositionRows = array of TPositionRow;
 
-function MockPortfolio: TPortfolioRows;
+function MockPositions: TPositionRows;
 
 implementation
 
@@ -50,6 +55,11 @@ function MakeOp(AKind: TOpKind; const ADate: string;
 begin
   Result.Kind := AKind;
   Result.OccurredOn := ADate;
+  Result.CoinID := '';
+  Result.Portfolio := 'Основной';
+  Result.CurID := 'usd';
+  Result.BaseCurID := 'usd';
+  Result.Note := '';
   Result.Qty := AQty;
   Result.Price := APrice;
   Result.Fee := AFee;
@@ -121,7 +131,7 @@ const
 { Позиция из детерминированного набора операций: покупки по цене ниже/выше
   текущей, каждая третья операция — продажа половины остатка. Сумма сделки —
   порядка 100–1000; количество округлено до 0.01, у дорогих монет — до 0.0001. }
-function MakeCoin(const ACoin: TMockCoin; ASeed, AOpCount: Integer): TPortfolioRow;
+function MakeCoin(const ACoin: TMockCoin; ASeed, AOpCount: Integer): TPositionRow;
 var
   J: Integer;
   Qty, Bought, Sold, LotStep: Int64;
@@ -166,6 +176,7 @@ begin
       Cost := Cost + Qty / ScaleQtyMock * BuyPrice;
       Inc(Bought, Qty);
     end;
+    Result.Ops[J].CoinID := ACoin.CoinID;
   end;
 
   Result.Qty := Bought - Sold;
@@ -174,7 +185,7 @@ begin
   Result.PnL := Result.Value - Result.Cost;
 end;
 
-function MockPortfolio: TPortfolioRows;
+function MockPositions: TPositionRows;
 var
   I, Base: Integer;
 begin
@@ -196,6 +207,7 @@ begin
     Ops := [
       MakeOp(okBuy, '2025-01-10', 25000000000, 100000000, 0, 100000000, 250.00, 0)
     ];
+    Ops[0].CoinID := CoinID;
   end;
 
   with Result[2] do
@@ -211,6 +223,7 @@ begin
     Ops := [
       MakeOp(okBuy, '2023-11-20', 150000000, 300000000000, 0, 100000000, 4500.00, 0)
     ];
+    Ops[0].CoinID := CoinID;
   end;
 
   Base := 3;

@@ -6,9 +6,11 @@ unit UIMain;
 interface
 
 uses
-  Classes, SysUtils, Forms, Controls, Graphics, Dialogs, StdCtrls, ComCtrls,
+  Classes, SysUtils, Forms, Controls, Graphics, Dialogs,
   Menus, ExtCtrls, ActnList, LCLType, Math,
-  UIPalette, UINumFmt, UIGrid, UIMainData;
+  tyControls.Button, tyControls.ComboBox, tyControls.Panel,
+  tyControls.TyLabel, tyControls.StatusBar, tyControls.Controller,
+  tyControls.Types, UINumFmt, UIGrid, UIMainData, UITxEdit;
 
 type
   TFormMain = class(TForm)
@@ -24,6 +26,7 @@ type
     actRefreshQuotes: TAction;
     actRefreshCoins: TAction;
     actChangeBase: TAction;
+    actChangePortfolio: TAction;
     actAbout: TAction;
     mnuMain: TMainMenu;
     mnuFile: TMenuItem;
@@ -38,22 +41,26 @@ type
     mnuRefreshView: TMenuItem;
     mnuHelp: TMenuItem;
     mnuAbout: TMenuItem;
-    pnlTop: TPanel;
-    btnBuy: TButton;
-    btnSell: TButton;
-    btnDelete: TButton;
-    btnRefresh: TButton;
-    lblBase: TLabel;
-    cboBase: TComboBox;
-    sbMain: TStatusBar;
+    pnlTop: TTyPanel;
+    btnBuy: TTyButton;
+    btnSell: TTyButton;
+    btnDelete: TTyButton;
+    btnRefresh: TTyButton;
+    lblBase: TTyLabel;
+    cboBase: TTyComboBox;
+    lblPortfolio: TTyLabel;
+    cboPortfolio: TTyComboBox;
+    sbMain: TTyStatusBar;
     { Sender у части обработчиков не нужен: сигнатура навязана LCL. }
     {$warn 5024 off}
     procedure FormCreate(Sender: TObject);
     procedure ActionsUpdate(AAction: TBasicAction; var Handled: Boolean);
     procedure NotImplemented(Sender: TObject);
+    procedure actEditExecute(Sender: TObject);
     procedure RefreshExecute(Sender: TObject);
     procedure QuitExecute(Sender: TObject);
     procedure cboBaseChange(Sender: TObject);
+    procedure cboPortfolioChange(Sender: TObject);
     procedure GridGetSubCount(Sender: TObject; AItem: Integer; var ACount: Integer);
     procedure GridGetCell(Sender: TObject; const ARow: TGridRow; ACol: Integer;
       var AText: string; var AStyle: TGridStyle);
@@ -63,11 +70,12 @@ type
     procedure GridKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
   private
     FGrid: TGridCard;
-    FPortfolio: TPortfolioRows;
+    FPositions: TPositionRows;
     procedure PlaceOnMonitorAt(const AValue: string);
     procedure CreateGrid;
     procedure InitColumns;
     procedure Reload;
+    procedure RecalcPosition(AIndex: Integer);
     procedure SetPnlCell(AValue: Double; out AText: string;
       out AStyle: TGridStyle);
     procedure SetMissingCell(out AText: string; out AStyle: TGridStyle);
@@ -101,8 +109,13 @@ const
 
 procedure TFormMain.FormCreate(Sender: TObject);
 begin
-  Color := clGridWindow;
-  pnlTop.Color := clGridWindow;
+  TyDefaultController.StyleOverride :=
+    'TyButton.success { background: var(--success); color: #FFFFFF; border-color: var(--success); }' + LineEnding +
+    'TyButton.success:hover { background: lighten(var(--success), 8%); }' + LineEnding +
+    'TyButton.success:active { background: darken(var(--success), 8%); }' + LineEnding +
+    'TyListBox { border-radius: 0px; }';
+  Color := TyColorToLCL(TyDefaultController.Model.ResolveColorToken(
+    '--form-bg', TyRGB(244, 245, 247)));
   if Application.HasOption('monitor-at') then
     PlaceOnMonitorAt(Application.GetOptionValue('monitor-at'));
   CreateGrid;
@@ -166,28 +179,28 @@ end;
 
 procedure TFormMain.Reload;
 begin
-  FPortfolio := MockPortfolio;
-  FGrid.LoadItems(Length(FPortfolio));
+  FPositions := MockPositions;
+  FGrid.LoadItems(Length(FPositions));
   UpdateStatus;
 end;
 
 procedure TFormMain.GridGetSubCount(Sender: TObject; AItem: Integer;
   var ACount: Integer);
 begin
-  ACount := Length(FPortfolio[AItem].Ops);
+  ACount := Length(FPositions[AItem].Ops);
 end;
 
 { Порядок по возрастанию: направление применяет грид. }
 procedure TFormMain.GridCompare(Sender: TObject; const A, B: TGridRow;
   ACol: Integer; var AResult: Integer);
 var
-  CoinA, CoinB: TPortfolioRow;
+  CoinA, CoinB: TPositionRow;
   OpA, OpB: TOpRow;
 begin
   if A.Sub < 0 then
   begin
-    CoinA := FPortfolio[A.Item];
-    CoinB := FPortfolio[B.Item];
+    CoinA := FPositions[A.Item];
+    CoinB := FPositions[B.Item];
     case ACol of
       ColTitle: AResult := CompareText(CoinA.Name, CoinB.Name);
       ColQty: AResult := CompareValue(CoinA.Qty, CoinB.Qty);
@@ -198,8 +211,8 @@ begin
     Exit;
   end;
 
-  OpA := FPortfolio[A.Item].Ops[A.Sub];
-  OpB := FPortfolio[B.Item].Ops[B.Sub];
+  OpA := FPositions[A.Item].Ops[A.Sub];
+  OpB := FPositions[B.Item].Ops[B.Sub];
   case ACol of
     ColTitle:
       begin
@@ -219,10 +232,10 @@ end;
 procedure TFormMain.GridGetCell(Sender: TObject; const ARow: TGridRow;
   ACol: Integer; var AText: string; var AStyle: TGridStyle);
 var
-  Coin: TPortfolioRow;
+  Coin: TPositionRow;
   Op: TOpRow;
 begin
-  Coin := FPortfolio[ARow.Item];
+  Coin := FPositions[ARow.Item];
   if ARow.Sub < 0 then
   begin
     case ACol of
@@ -281,20 +294,98 @@ begin
   Cost := 0;
   Value := 0;
   PnL := 0;
-  for I := 0 to High(FPortfolio) do
+  for I := 0 to High(FPositions) do
   begin
-    Cost := Cost + FPortfolio[I].Cost;
-    Value := Value + FPortfolio[I].Value;
-    PnL := PnL + FPortfolio[I].PnL;
+    Cost := Cost + FPositions[I].Cost;
+    Value := Value + FPositions[I].Value;
+    PnL := PnL + FPositions[I].PnL;
   end;
 
   sbMain.SimpleText := Format('Позиций %d · Вложено %s · Стоимость %s · P&L %s',
-    [Length(FPortfolio), FmtMoney(Cost), FmtMoney(Value), FmtPnl(PnL)]);
+    [Length(FPositions), FmtMoney(Cost), FmtMoney(Value), FmtPnl(PnL)]);
 end;
 
 function TFormMain.FocusedRowIsOp: Boolean;
 begin
   Result := FGrid.FocusedRow.Sub >= 0;
+end;
+
+procedure TFormMain.RecalcPosition(AIndex: Integer);
+var
+  I: Integer;
+  NewQty: Int64;
+begin
+  NewQty := 0;
+  for I := 0 to High(FPositions[AIndex].Ops) do
+    if FPositions[AIndex].Ops[I].Kind = okBuy then
+      Inc(NewQty, FPositions[AIndex].Ops[I].Qty)
+    else
+      Dec(NewQty, FPositions[AIndex].Ops[I].Qty);
+  with FPositions[AIndex] do
+  begin
+    Qty := NewQty;
+    Value := Qty / ScaleQty * Price;
+    PnL := Value - Cost;
+  end;
+end;
+
+procedure TFormMain.actEditExecute(Sender: TObject);
+var
+  Row: TGridRow;
+  Op: TOpRow;
+  Coins, Portfolios, Currencies: TStringList;
+  I: Integer;
+  DefPortfolio, BaseCur: string;
+begin
+  Row := FGrid.FocusedRow;
+  if Row.Sub < 0 then
+    Exit;
+
+  Op := FPositions[Row.Item].Ops[Row.Sub];
+  Coins := TStringList.Create;
+  Portfolios := TStringList.Create;
+  Currencies := TStringList.Create;
+  try
+    for I := 0 to High(FPositions) do
+      if (FPositions[I].CoinID <> '')
+        and (Coins.IndexOf(FPositions[I].CoinID) < 0) then
+        Coins.Add(FPositions[I].CoinID);
+
+    for I := 1 to cboPortfolio.Items.Count - 1 do
+      if Portfolios.IndexOf(cboPortfolio.Items[I]) < 0 then
+        Portfolios.Add(cboPortfolio.Items[I]);
+    if (Op.Portfolio <> '') and (Portfolios.IndexOf(Op.Portfolio) < 0) then
+      Portfolios.Add(Op.Portfolio);
+    if Portfolios.Count = 0 then
+      Portfolios.Add('Основной');
+
+    for I := 0 to cboBase.Items.Count - 1 do
+      if Currencies.IndexOf(cboBase.Items[I]) < 0 then
+        Currencies.Add(cboBase.Items[I]);
+    if (Op.CurID <> '') and (Currencies.IndexOf(Op.CurID) < 0) then
+      Currencies.Add(Op.CurID);
+
+    if (cboPortfolio.ItemIndex > 0) and (cboPortfolio.Text <> '') then
+      DefPortfolio := cboPortfolio.Text
+    else
+      DefPortfolio := 'Основной';
+    BaseCur := cboBase.Text;
+    if BaseCur = '' then
+      BaseCur := 'usd';
+
+    if EditTransaction(Self, Op, Coins, Portfolios, Currencies,
+      DefPortfolio, BaseCur) then
+    begin
+      FPositions[Row.Item].Ops[Row.Sub] := Op;
+      RecalcPosition(Row.Item);
+      FGrid.LoadItems(Length(FPositions));
+      UpdateStatus;
+    end;
+  finally
+    Currencies.Free;
+    Portfolios.Free;
+    Coins.Free;
+  end;
 end;
 
 procedure TFormMain.RefreshExecute(Sender: TObject);
@@ -355,6 +446,11 @@ end;
 procedure TFormMain.cboBaseChange(Sender: TObject);
 begin
   actChangeBase.Execute;
+end;
+
+procedure TFormMain.cboPortfolioChange(Sender: TObject);
+begin
+  actChangePortfolio.Execute;
 end;
 
 end.

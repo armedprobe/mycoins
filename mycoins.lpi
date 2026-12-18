@@ -30,6 +30,12 @@
         <PackageName Value="laz.virtualtreeview_package"/>
       </Item>
       <Item>
+        <PackageName Value="BGRABitmapPack"/>
+      </Item>
+      <Item>
+        <PackageName Value="tycontrols"/>
+      </Item>
+      <Item>
         <PackageName Value="LCL"/>
       </Item>
     </RequiredPackages>
@@ -65,6 +71,14 @@
         <Filename Value="src/ui/uigrid.pas"/>
         <IsPartOfProject Value="True"/>
         <UnitName Value="UIGrid"/>
+      </Unit>
+      <Unit>
+        <Filename Value="src/ui/uitxedit.pas"/>
+        <IsPartOfProject Value="True"/>
+        <ComponentName Value="FormTxEdit"/>
+        <HasResources Value="True"/>
+        <ResourceBaseClass Value="Form"/>
+        <UnitName Value="UITxEdit"/>
       </Unit>
     </Units>
   </ProjectOptions>
