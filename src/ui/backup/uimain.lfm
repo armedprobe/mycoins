@@ -2,10 +2,10 @@ object FormMain: TFormMain
   Left = 0
   Height = 640
   Top = 0
-  Width = 960
+  Width = 945
   Caption = 'mycoins'
   ClientHeight = 640
-  ClientWidth = 960
+  ClientWidth = 945
   Constraints.MinHeight = 480
   Constraints.MinWidth = 900
   Font.Height = -13
@@ -13,242 +13,262 @@ object FormMain: TFormMain
   Position = poScreenCenter
   LCLVersion = '4.8.0.0'
   OnCreate = FormCreate
-  object pnlTop: TPanel
+  object pnlTop: TTyPanel
     Left = 0
     Height = 40
     Top = 0
-    Width = 960
-    Align = alTop
-    BevelOuter = bvNone
-    ClientHeight = 40
-    ClientWidth = 960
+    Width = 945
     TabOrder = 0
-    object btnBuy: TButton
+    StyleOverride = 'background: var(--form-bg); border-style: none; padding: 0px;'
+    Align = alTop
+    object btnBuy: TTyButton
       Left = 8
       Height = 32
       Top = 4
       Width = 96
+      TabOrder = 0
+      Constraints.MinHeight = 27
+      Constraints.MinWidth = 59
       BorderSpacing.Left = 8
       BorderSpacing.Top = 4
       BorderSpacing.Bottom = 4
-      Caption = '&Покупка'
-      TabOrder = 0
-      OnClick = NotImplemented
+      Action = actBuy
+      StyleClass = 'success'
     end
-    object btnSell: TButton
+    object btnSell: TTyButton
       Left = 112
       Height = 32
       Top = 4
       Width = 96
+      TabOrder = 1
+      Constraints.MinHeight = 27
+      Constraints.MinWidth = 62
       BorderSpacing.Left = 8
       BorderSpacing.Top = 4
       BorderSpacing.Bottom = 4
-      Caption = 'П&родажа'
-      TabOrder = 1
-      OnClick = NotImplemented
+      Action = actSell
+      StyleClass = 'danger'
     end
-    object btnDelete: TButton
+    object btnDelete: TTyButton
       Left = 216
       Height = 32
       Top = 4
       Width = 96
+      TabOrder = 2
+      Constraints.MinHeight = 27
+      Constraints.MinWidth = 56
       BorderSpacing.Left = 8
       BorderSpacing.Top = 4
       BorderSpacing.Bottom = 4
-      Caption = '&Удалить'
-      Enabled = False
-      TabOrder = 2
-      OnClick = NotImplemented
+      Action = actDelete
     end
-    object btnRefresh: TButton
+    object btnRefresh: TTyButton
       Left = 336
       Height = 32
       Top = 4
       Width = 96
+      TabOrder = 3
+      Constraints.MinHeight = 27
+      Constraints.MinWidth = 66
       BorderSpacing.Left = 24
       BorderSpacing.Top = 4
       BorderSpacing.Bottom = 4
-      Caption = 'О&бновить'
-      TabOrder = 3
-      OnClick = btnRefreshClick
+      Action = actRefresh
     end
-    object cboBase: TComboBox
-      Left = 832
-      Height = 25
+    object chkSmall: TTyCheckBox
+      Left = 456
+      Height = 32
       Top = 4
-      Width = 120
-      Align = alRight
+      Width = 140
+      TabOrder = 6
+      Constraints.MinHeight = 25
+      Constraints.MinWidth = 115
+      BorderSpacing.Top = 4
+      BorderSpacing.Bottom = 4
+      Caption = 'Small Balances'
+      OnChange = chkSmallChange
+    end
+    object cboPortfolio: TTyComboBox
+      Left = 621
+      Height = 32
+      Top = 4
+      Width = 128
+      TabOrder = 4
+      Constraints.MinHeight = 32
       BorderSpacing.Top = 4
       BorderSpacing.Right = 8
       BorderSpacing.Bottom = 4
-      ItemHeight = 17
-      ItemIndex = 1
+      Items.Strings = (
+        'Все'
+        'Основной'
+      )
+      ItemIndex = -1
+      Text = 'Все'
+      OnChange = cboPortfolioChange
+      Align = alRight
+    end
+    object lblPortfolio: TTyLabel
+      Left = 549
+      Height = 32
+      Top = 4
+      Width = 64
+      Constraints.MinHeight = 15
+      BorderSpacing.Top = 4
+      BorderSpacing.Right = 8
+      BorderSpacing.Bottom = 4
+      Caption = 'Портфель'
+      Align = alRight
+    end
+    object cboBase: TTyComboBox
+      Left = 817
+      Height = 32
+      Top = 4
+      Width = 120
+      TabOrder = 5
+      Constraints.MinHeight = 32
+      BorderSpacing.Top = 4
+      BorderSpacing.Right = 8
+      BorderSpacing.Bottom = 4
       Items.Strings = (
         'byn'
         'usd'
       )
-      Style = csDropDownList
-      TabOrder = 4
+      ItemIndex = -1
       Text = 'usd'
-      OnChange = NotImplemented
+      OnChange = cboBaseChange
+      Align = alRight
     end
-    object lblBase: TLabel
-      Left = 780
+    object lblBase: TTyLabel
+      Left = 757
       Height = 32
       Top = 4
-      Width = 44
-      Align = alRight
+      Width = 52
+      Constraints.MinHeight = 15
       BorderSpacing.Top = 4
       BorderSpacing.Right = 8
       BorderSpacing.Bottom = 4
       Caption = 'Валюта'
-      Layout = tlCenter
+      Align = alRight
     end
   end
-  object vstMain: TLazVirtualStringTree
-    Left = 16
-    Height = 545
-    Top = 56
-    Width = 928
-    Align = alClient
-    BorderSpacing.Left = 16
-    BorderSpacing.Top = 16
-    BorderSpacing.Right = 16
-    BorderSpacing.Bottom = 16
-    DefaultNodeHeight = 28
-    Header.AutoSizeIndex = 0
-    Header.Columns = <    
-      item
-        MinWidth = 200
-        Options = [coAllowClick, coDraggable, coEnabled, coParentBidiMode, coParentColor, coResizable, coShowDropMark, coVisible, coAllowFocus]
-        Position = 0
-        Text = 'Монета / операция'
-        Width = 284
-      end    
-      item
-        Alignment = taRightJustify
-        MinWidth = 80
-        Options = [coAllowClick, coDraggable, coEnabled, coParentBidiMode, coParentColor, coResizable, coShowDropMark, coVisible, coAllowFocus]
-        Position = 1
-        Text = 'Кол-во'
-        Width = 100
-      end    
-      item
-        Alignment = taRightJustify
-        MinWidth = 80
-        Options = [coAllowClick, coDraggable, coEnabled, coParentBidiMode, coParentColor, coResizable, coShowDropMark, coVisible, coAllowFocus]
-        Position = 2
-        Text = 'Цена'
-        Width = 90
-      end    
-      item
-        Alignment = taRightJustify
-        MinWidth = 80
-        Options = [coAllowClick, coDraggable, coEnabled, coParentBidiMode, coParentColor, coResizable, coShowDropMark, coVisible, coAllowFocus]
-        Position = 3
-        Text = 'Сумма'
-        Width = 90
-      end    
-      item
-        Alignment = taRightJustify
-        MinWidth = 80
-        Options = [coAllowClick, coDraggable, coEnabled, coParentBidiMode, coParentColor, coResizable, coShowDropMark, coVisible, coAllowFocus]
-        Position = 4
-        Text = 'Комиссия'
-        Width = 80
-      end    
-      item
-        Alignment = taRightJustify
-        MinWidth = 80
-        Options = [coAllowClick, coDraggable, coEnabled, coParentBidiMode, coParentColor, coResizable, coShowDropMark, coVisible, coAllowFocus]
-        Position = 5
-        Text = 'Курс'
-        Width = 80
-      end    
-      item
-        Alignment = taRightJustify
-        MinWidth = 80
-        Options = [coAllowClick, coDraggable, coEnabled, coParentBidiMode, coParentColor, coResizable, coShowDropMark, coVisible, coAllowFocus]
-        Position = 6
-        Text = 'Стоимость'
-        Width = 100
-      end    
-      item
-        Alignment = taRightJustify
-        MinWidth = 80
-        Options = [coAllowClick, coDraggable, coEnabled, coParentBidiMode, coParentColor, coResizable, coShowDropMark, coVisible, coAllowFocus]
-        Position = 7
-        Text = 'P&L'
-        Width = 100
-      end>
-    Header.Height = 28
-    Header.Options = [hoAutoResize, hoColumnResize, hoDrag, hoVisible, hoHeightResize]
-    Header.Style = hsFlatButtons
-    Indent = 16
-    NodeDataSize = 12
-    TabOrder = 1
-    TreeOptions.PaintOptions = [toShowButtons, toShowRoot, toShowTreeLines]
-    TreeOptions.SelectionOptions = [toFullRowSelect]
-    OnBeforeCellPaint = vstMainBeforeCellPaint
-    OnDblClick = vstMainDblClick
-    OnFocusChanged = vstMainFocusChanged
-    OnGetText = vstMainGetText
-    OnPaintText = vstMainPaintText
-    OnKeyDown = vstMainKeyDown
-  end
-  object sbMain: TStatusBar
+  object sbMain: TTyStatusBar
     Left = 0
-    Height = 23
-    Top = 617
-    Width = 960
+    Height = 24
+    Top = 616
+    Width = 945
+    TabOrder = 1
     Panels = <>
+    SimplePanel = True
     SizeGrip = False
   end
   object mnuMain: TMainMenu
     object mnuFile: TMenuItem
       Caption = '&Файл'
       object mnuOpenDb: TMenuItem
-        Caption = '&Открыть базу...'
-        ShortCut = 16463
-        OnClick = NotImplemented
+        Action = actOpenDb
       end
       object mnuFileSep: TMenuItem
         Caption = '-'
       end
       object mnuQuit: TMenuItem
-        Caption = 'В&ыход'
-        OnClick = mnuQuitClick
+        Action = actQuit
       end
     end
     object mnuService: TMenuItem
       Caption = '&Сервис'
       object mnuRefreshRates: TMenuItem
-        Caption = 'Обновить &курсы'
-        OnClick = NotImplemented
+        Action = actRefreshRates
       end
       object mnuRefreshQuotes: TMenuItem
-        Caption = 'Обновить &котировки'
-        OnClick = NotImplemented
+        Action = actRefreshQuotes
       end
       object mnuRefreshCoins: TMenuItem
-        Caption = 'Обновить список &монет'
-        OnClick = NotImplemented
+        Action = actRefreshCoins
       end
       object mnuServiceSep: TMenuItem
         Caption = '-'
       end
       object mnuRefreshView: TMenuItem
-        Caption = '&Обновить вид'
-        ShortCut = 116
-        OnClick = btnRefreshClick
+        Action = actRefresh
       end
     end
     object mnuHelp: TMenuItem
       Caption = 'С&правка'
       object mnuAbout: TMenuItem
-        Caption = '&О программе'
-        OnClick = NotImplemented
+        Action = actAbout
       end
+    end
+  end
+  object actnList: TActionList
+    OnUpdate = ActionsUpdate
+    object actOpenDb: TAction
+      Category = 'Файл'
+      Caption = '&Открыть базу...'
+      ShortCut = 16463
+      OnExecute = NotImplemented
+    end
+    object actQuit: TAction
+      Category = 'Файл'
+      Caption = 'В&ыход'
+      OnExecute = QuitExecute
+    end
+    object actBuy: TAction
+      Category = 'Операции'
+      Caption = '&Покупка'
+      ShortCut = 45
+      OnExecute = actBuyExecute
+    end
+    object actSell: TAction
+      Category = 'Операции'
+      Caption = 'П&родажа'
+      OnExecute = actSellExecute
+    end
+    object actEdit: TAction
+      Category = 'Операции'
+      Caption = 'Правка операции'
+      OnExecute = actEditExecute
+    end
+    object actDelete: TAction
+      Category = 'Операции'
+      Caption = '&Удалить'
+      ShortCut = 46
+      OnExecute = actDeleteExecute
+    end
+    object actRefresh: TAction
+      Category = 'Сервис'
+      Caption = 'О&бновить'
+      ShortCut = 116
+      OnExecute = RefreshExecute
+    end
+    object actRefreshRates: TAction
+      Category = 'Сервис'
+      Caption = 'Обновить &курсы'
+      OnExecute = RefreshRatesExecute
+    end
+    object actRefreshQuotes: TAction
+      Category = 'Сервис'
+      Caption = 'Обновить &котировки'
+      OnExecute = RefreshQuotesExecute
+    end
+    object actRefreshCoins: TAction
+      Category = 'Сервис'
+      Caption = 'Обновить список &монет'
+      OnExecute = RefreshCoinsExecute
+    end
+    object actChangeBase: TAction
+      Category = 'Сервис'
+      Caption = 'Смена валюты'
+      OnExecute = NotImplemented
+    end
+    object actChangePortfolio: TAction
+      Category = 'Сервис'
+      Caption = 'Смена портфеля'
+      OnExecute = NotImplemented
+    end
+    object actAbout: TAction
+      Category = 'Справка'
+      Caption = '&О программе'
+      OnExecute = NotImplemented
     end
   end
 end

@@ -18,128 +18,137 @@ object FormMain: TFormMain
     Height = 40
     Top = 0
     Width = 945
-    Align = alTop
-    StyleOverride = 'background: var(--form-bg); border-style: none; padding: 0px;'
     TabOrder = 0
+    StyleOverride = 'background: var(--form-bg); border-style: none; padding: 0px;'
+    Align = alTop
     object btnBuy: TTyButton
       Left = 8
       Height = 32
       Top = 4
       Width = 96
-      Action = actBuy
-      Caption = '&Покупка'
+      TabOrder = 0
+      Constraints.MinHeight = 27
+      Constraints.MinWidth = 59
       BorderSpacing.Left = 8
       BorderSpacing.Top = 4
       BorderSpacing.Bottom = 4
-      Constraints.MinHeight = 32
+      Action = actBuy
       StyleClass = 'success'
-      TabOrder = 0
     end
     object btnSell: TTyButton
       Left = 112
       Height = 32
       Top = 4
       Width = 96
-      Action = actSell
-      Caption = 'П&родажа'
+      TabOrder = 1
+      Constraints.MinHeight = 27
+      Constraints.MinWidth = 62
       BorderSpacing.Left = 8
       BorderSpacing.Top = 4
       BorderSpacing.Bottom = 4
-      Constraints.MinHeight = 32
+      Action = actSell
       StyleClass = 'danger'
-      TabOrder = 1
     end
     object btnDelete: TTyButton
       Left = 216
       Height = 32
       Top = 4
       Width = 96
-      Action = actDelete
-      Caption = '&Удалить'
+      TabOrder = 2
+      Constraints.MinHeight = 27
+      Constraints.MinWidth = 56
       BorderSpacing.Left = 8
       BorderSpacing.Top = 4
       BorderSpacing.Bottom = 4
-      Constraints.MinHeight = 32
-      TabOrder = 2
+      Action = actDelete
     end
     object btnRefresh: TTyButton
       Left = 336
       Height = 32
       Top = 4
       Width = 96
-      Action = actRefresh
-      Caption = 'О&бновить'
+      TabOrder = 3
+      Constraints.MinHeight = 27
+      Constraints.MinWidth = 66
       BorderSpacing.Left = 24
       BorderSpacing.Top = 4
       BorderSpacing.Bottom = 4
-      Constraints.MinHeight = 32
-      TabOrder = 3
+      Action = actRefresh
+    end
+    object chkSmall: TTyCheckBox
+      Left = 456
+      Height = 32
+      Top = 4
+      Width = 140
+      TabOrder = 6
+      Constraints.MinHeight = 25
+      Constraints.MinWidth = 115
+      BorderSpacing.Top = 4
+      BorderSpacing.Bottom = 4
+      Caption = 'Small Balances'
+      OnChange = chkSmallChange
     end
     object cboPortfolio: TTyComboBox
-      Left = 737
+      Left = 621
       Height = 32
       Top = 4
       Width = 128
-      Align = alRight
+      TabOrder = 4
+      Constraints.MinHeight = 32
       BorderSpacing.Top = 4
       BorderSpacing.Right = 8
       BorderSpacing.Bottom = 4
-      Constraints.MinHeight = 32
-      ItemIndex = 0
       Items.Strings = (
         'Все'
         'Основной'
       )
-      Style = csDropDownList
-      TabOrder = 4
+      ItemIndex = -1
       Text = 'Все'
       OnChange = cboPortfolioChange
+      Align = alRight
     end
     object lblPortfolio: TTyLabel
-      Left = 665
+      Left = 549
       Height = 32
       Top = 4
       Width = 64
-      Align = alRight
-      AutoSize = False
+      Constraints.MinHeight = 15
       BorderSpacing.Top = 4
       BorderSpacing.Right = 8
       BorderSpacing.Bottom = 4
       Caption = 'Портфель'
-      Layout = tlCenter
+      Align = alRight
     end
     object cboBase: TTyComboBox
       Left = 817
       Height = 32
       Top = 4
       Width = 120
-      Align = alRight
+      TabOrder = 5
+      Constraints.MinHeight = 32
       BorderSpacing.Top = 4
       BorderSpacing.Right = 8
       BorderSpacing.Bottom = 4
-      Constraints.MinHeight = 32
-      ItemIndex = 1
       Items.Strings = (
         'byn'
         'usd'
       )
-      Style = csDropDownList
-      TabOrder = 5
+      ItemIndex = -1
       Text = 'usd'
       OnChange = cboBaseChange
+      Align = alRight
     end
     object lblBase: TTyLabel
       Left = 757
       Height = 32
       Top = 4
       Width = 52
-      Align = alRight
-      AutoSize = False
+      Constraints.MinHeight = 15
       BorderSpacing.Top = 4
       BorderSpacing.Right = 8
       BorderSpacing.Bottom = 4
       Caption = 'Валюта'
-      Layout = tlCenter
+      Align = alRight
     end
   end
   object sbMain: TTyStatusBar
@@ -147,11 +156,14 @@ object FormMain: TFormMain
     Height = 24
     Top = 616
     Width = 945
-    Align = alBottom
+    TabOrder = 1
+    Panels = <>
     SimplePanel = True
     SizeGrip = False
   end
   object mnuMain: TMainMenu
+    Left = 104
+    Top = 48
     object mnuFile: TMenuItem
       Caption = '&Файл'
       object mnuOpenDb: TMenuItem
@@ -191,6 +203,8 @@ object FormMain: TFormMain
   end
   object actnList: TActionList
     OnUpdate = ActionsUpdate
+    Left = 24
+    Top = 48
     object actOpenDb: TAction
       Category = 'Файл'
       Caption = '&Открыть базу...'
@@ -206,12 +220,12 @@ object FormMain: TFormMain
       Category = 'Операции'
       Caption = '&Покупка'
       ShortCut = 45
-      OnExecute = NotImplemented
+      OnExecute = actBuyExecute
     end
     object actSell: TAction
       Category = 'Операции'
       Caption = 'П&родажа'
-      OnExecute = NotImplemented
+      OnExecute = actSellExecute
     end
     object actEdit: TAction
       Category = 'Операции'
@@ -222,7 +236,7 @@ object FormMain: TFormMain
       Category = 'Операции'
       Caption = '&Удалить'
       ShortCut = 46
-      OnExecute = NotImplemented
+      OnExecute = actDeleteExecute
     end
     object actRefresh: TAction
       Category = 'Сервис'
@@ -233,17 +247,17 @@ object FormMain: TFormMain
     object actRefreshRates: TAction
       Category = 'Сервис'
       Caption = 'Обновить &курсы'
-      OnExecute = NotImplemented
+      OnExecute = RefreshRatesExecute
     end
     object actRefreshQuotes: TAction
       Category = 'Сервис'
       Caption = 'Обновить &котировки'
-      OnExecute = NotImplemented
+      OnExecute = RefreshQuotesExecute
     end
     object actRefreshCoins: TAction
       Category = 'Сервис'
       Caption = 'Обновить список &монет'
-      OnExecute = NotImplemented
+      OnExecute = RefreshCoinsExecute
     end
     object actChangeBase: TAction
       Category = 'Сервис'

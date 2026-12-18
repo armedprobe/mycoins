@@ -53,11 +53,6 @@
         <UnitName Value="UIMain"/>
       </Unit>
       <Unit>
-        <Filename Value="src/ui/uimaindata.pas"/>
-        <IsPartOfProject Value="True"/>
-        <UnitName Value="UIMainData"/>
-      </Unit>
-      <Unit>
         <Filename Value="src/ui/uinumfmt.pas"/>
         <IsPartOfProject Value="True"/>
         <UnitName Value="UINumFmt"/>
@@ -80,6 +75,41 @@
         <ResourceBaseClass Value="Form"/>
         <UnitName Value="UITxEdit"/>
       </Unit>
+      <Unit>
+        <Filename Value="src/ui/uilotlist.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="UILotList"/>
+      </Unit>
+      <Unit>
+        <Filename Value="src/core/coretypes.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="CoreTypes"/>
+      </Unit>
+      <Unit>
+        <Filename Value="src/core/corecalc.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="CoreCalc"/>
+      </Unit>
+      <Unit>
+        <Filename Value="src/core/corestore.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="CoreStore"/>
+      </Unit>
+      <Unit>
+        <Filename Value="src/core/coreapp.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="CoreApp"/>
+      </Unit>
+      <Unit>
+        <Filename Value="src/infra/infracoingecko.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="InfraCoinGecko"/>
+      </Unit>
+      <Unit>
+        <Filename Value="src/infra/infranbrb.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="InfraNbrb"/>
+      </Unit>
     </Units>
   </ProjectOptions>
   <CompilerOptions>
@@ -89,7 +119,7 @@
     </Target>
     <SearchPaths>
       <IncludeFiles Value="$(ProjOutDir)"/>
-      <OtherUnitFiles Value="src/ui"/>
+      <OtherUnitFiles Value="src/ui;src/core;src/infra"/>
       <UnitOutputDirectory Value="lib/$(TargetCPU)-$(TargetOS)"/>
     </SearchPaths>
     <Linking>

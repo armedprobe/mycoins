@@ -1,25 +1,35 @@
-﻿unit UIMain;
+unit UIMain;
 
 {$mode objfpc}{$H+}{$codepage utf8}
+{ Главная форма: тулбар, грид-карточка позиций, статусбар. }
 
 interface
 
 uses
-  Classes, SysUtils, Forms, Controls, Graphics, Dialogs, StdCtrls, ComCtrls,
-  Menus, ExtCtrls, LCLType, laz.VirtualTrees,
-  UIPalette, UINumFmt, UIMainData;
+  Classes, SysUtils, Forms, Controls, Graphics, Dialogs,
+  Menus, ExtCtrls, ActnList, LCLType, Math,
+  tyControls.Button, tyControls.ComboBox, tyControls.Panel,
+  tyControls.TyLabel, tyControls.StatusBar, tyControls.Controller,
+  tyControls.Types, tyControls.CheckBox,
+  UINumFmt, UIGrid, UIPalette, UITxEdit,
+  CoreTypes, CoreApp, InfraCoinGecko, InfraNbrb;
 
 type
-  TNodeKind = (nkCoin, nkOp);
-
-  PNodeRec = ^TNodeRec;
-  TNodeRec = record
-    Kind: TNodeKind;
-    Coin: Integer;   // индекс в FPortfolio
-    Op: Integer;     // индекс в FPortfolio[Coin].Ops, только для nkOp
-  end;
-
   TFormMain = class(TForm)
+    actnList: TActionList;
+    actOpenDb: TAction;
+    actQuit: TAction;
+    actBuy: TAction;
+    actSell: TAction;
+    actEdit: TAction;
+    actDelete: TAction;
+    actRefresh: TAction;
+    actRefreshRates: TAction;
+    actRefreshQuotes: TAction;
+    actRefreshCoins: TAction;
+    actChangeBase: TAction;
+    actChangePortfolio: TAction;
+    actAbout: TAction;
     mnuMain: TMainMenu;
     mnuFile: TMenuItem;
     mnuOpenDb: TMenuItem;
@@ -33,35 +43,61 @@ type
     mnuRefreshView: TMenuItem;
     mnuHelp: TMenuItem;
     mnuAbout: TMenuItem;
-    pnlTop: TPanel;
-    btnBuy: TButton;
-    btnSell: TButton;
-    btnDelete: TButton;
-    btnRefresh: TButton;
-    lblBase: TLabel;
-    cboBase: TComboBox;
-    vstMain: TLazVirtualStringTree;
-    sbMain: TStatusBar;
+    pnlTop: TTyPanel;
+    btnBuy: TTyButton;
+    btnSell: TTyButton;
+    btnDelete: TTyButton;
+    btnRefresh: TTyButton;
+    chkSmall: TTyCheckBox;
+    lblBase: TTyLabel;
+    cboBase: TTyComboBox;
+    lblPortfolio: TTyLabel;
+    cboPortfolio: TTyComboBox;
+    sbMain: TTyStatusBar;
+    {$warn 5024 off}
     procedure FormCreate(Sender: TObject);
-    procedure btnRefreshClick(Sender: TObject);
-    procedure mnuQuitClick(Sender: TObject);
+    procedure FormClose(Sender: TObject; var CloseAction: TCloseAction);
+    procedure ActionsUpdate(AAction: TBasicAction; var Handled: Boolean);
     procedure NotImplemented(Sender: TObject);
-    procedure vstMainGetText(Sender: TBaseVirtualTree; Node: PVirtualNode;
-      Column: TColumnIndex; TextType: TVSTTextType; var CellText: string);
-    procedure vstMainPaintText(Sender: TBaseVirtualTree;
-      const TargetCanvas: TCanvas; Node: PVirtualNode; Column: TColumnIndex;
-      TextType: TVSTTextType);
-    procedure vstMainBeforeCellPaint(Sender: TBaseVirtualTree;
-      TargetCanvas: TCanvas; Node: PVirtualNode; Column: TColumnIndex;
-      CellPaintMode: TVTCellPaintMode; CellRect: TRect; var ContentRect: TRect);
-    procedure vstMainFocusChanged(Sender: TBaseVirtualTree; Node: PVirtualNode;
-      Column: TColumnIndex);
-    procedure vstMainDblClick(Sender: TObject);
-    procedure vstMainKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
+    procedure actEditExecute(Sender: TObject);
+    procedure actBuyExecute(Sender: TObject);
+    procedure actSellExecute(Sender: TObject);
+    procedure actDeleteExecute(Sender: TObject);
+    procedure RefreshExecute(Sender: TObject);
+    procedure RefreshRatesExecute(Sender: TObject);
+    procedure RefreshQuotesExecute(Sender: TObject);
+    procedure RefreshCoinsExecute(Sender: TObject);
+    procedure QuitExecute(Sender: TObject);
+    procedure cboBaseChange(Sender: TObject);
+    procedure cboPortfolioChange(Sender: TObject);
+    procedure chkSmallChange(Sender: TObject);
+    procedure GridGetSubCount(Sender: TObject; AItem: Integer; var ACount: Integer);
+    procedure GridGetCell(Sender: TObject; const ARow: TGridRow; ACol: Integer;
+      var AText: string; var AStyle: TGridStyle);
+    procedure GridCompare(Sender: TObject; const A, B: TGridRow; ACol: Integer;
+      var AResult: Integer);
+    procedure GridDblClick(Sender: TObject);
+    procedure GridKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
   private
-    FPortfolio: TPortfolioRows;
-    function NodeRec(Node: PVirtualNode): PNodeRec;
+    FApp: TCoreApp;
+    FGrid: TGridCard;
+    FPositions: TPositionRows;
+    FPortfolios: TPortfolios;
+    FCurrencies: TCurRefs;
+    procedure PlaceOnMonitorAt(const AValue: string);
+    procedure CreateGrid;
+    procedure InitColumns;
+    procedure InitFilters;
     procedure Reload;
+    function SelectedPortfolioID: Int64;
+    function BaseCurrency: string;
+    function DefaultPortfolioID: Int64;
+    function FocusedOp: TOpRow;
+    procedure NewOp(AKind: TOpKind);
+    procedure SetPnlCell(AValue: Double; out AText: string;
+      out AStyle: TGridStyle);
+    procedure SetMissingCell(out AText: string; out AStyle: TGridStyle);
+    function FocusedRowIsOp: Boolean;
     procedure Say(const Msg: string);
     procedure UpdateStatus;
   public
@@ -71,11 +107,9 @@ const
   ColTitle = 0;
   ColQty = 1;
   ColPrice = 2;
-  ColAmount = 3;
-  ColFee = 4;
-  ColRate = 5;
-  ColValue = 6;
-  ColPnl = 7;
+  ColValue = 3;
+  ColInvested = 4;
+  ColPnl = 5;
 
   Dash = '—';
 
@@ -84,63 +118,458 @@ var
 
 implementation
 
+const
+  OpKindName: array [TOpKind] of string = ('Покупка', 'Продажа');
+
 {$R *.lfm}
 
-function TFormMain.NodeRec(Node: PVirtualNode): PNodeRec;
+procedure TFormMain.FormCreate(Sender: TObject);
+var
+  DBPath, Dir: string;
 begin
-  Result := vstMain.GetNodeData(Node);
+  TyDefaultController.StyleOverride :=
+    'TyButton.success { background: var(--success); color: #FFFFFF; border-color: var(--success); }' + LineEnding +
+    'TyButton.success:hover { background: lighten(var(--success), 8%); }' + LineEnding +
+    'TyButton.success:active { background: darken(var(--success), 8%); }' + LineEnding +
+    'TyListBox { border-radius: 0px; }';
+  Color := TyColorToLCL(TyDefaultController.Model.ResolveColorToken(
+    '--form-bg', TyRGB(244, 245, 247)));
+
+  FApp := TCoreApp.Create;
+  DBPath := Application.GetOptionValue('db');
+  if DBPath = '' then
+  begin
+    Dir := GetAppConfigDir(False);
+    if not DirectoryExists(Dir) then
+      CreateDir(Dir);
+    DBPath := Dir + 'mycoins.db';
+  end;
+  FApp.Open(DBPath);
+
+  if Application.HasOption('monitor-at') then
+    PlaceOnMonitorAt(Application.GetOptionValue('monitor-at'));
+
+  CreateGrid;
+  InitColumns;
+  InitFilters;
+  Reload;
+  ActiveControl := FGrid;
 end;
 
-procedure TFormMain.FormCreate(Sender: TObject);
+procedure TFormMain.FormClose(Sender: TObject; var CloseAction: TCloseAction);
 begin
-  vstMain.NodeDataSize := SizeOf(TNodeRec);
-  vstMain.Colors.UnfocusedSelectionColor := clHighlight;
-  vstMain.Colors.UnfocusedSelectionBorderColor := clHighlight;
-  Reload;
-  ActiveControl := vstMain;
+  FApp.Close;
+  FApp.Free;
+end;
+
+{ --monitor-at=X,Y: центр рабочей области монитора, содержащего точку экрана. }
+procedure TFormMain.PlaceOnMonitorAt(const AValue: string);
+var
+  Comma: Integer;
+  P: TPoint;
+  Mon: TMonitor;
+  Area: TRect;
+begin
+  Comma := Pos(',', AValue);
+  if (Comma = 0)
+    or not TryStrToInt(Copy(AValue, 1, Comma - 1), P.X)
+    or not TryStrToInt(Copy(AValue, Comma + 1, MaxInt), P.Y) then
+    raise EArgumentException.CreateFmt(
+      '--monitor-at: ожидается X,Y, получено "%s"', [AValue]);
+  Mon := Screen.MonitorFromPoint(P, mdNull);
+  if Mon = nil then
+    raise EArgumentException.CreateFmt(
+      '--monitor-at: точка %d,%d вне мониторов', [P.X, P.Y]);
+  Area := Mon.WorkareaRect;
+  Position := poDesigned;
+  SetBounds(Area.Left + (Area.Width - Width) div 2,
+    Area.Top + (Area.Height - Height) div 2, Width, Height);
+end;
+
+procedure TFormMain.CreateGrid;
+begin
+  FGrid := TGridCard.Create(Self);
+  FGrid.Parent := Self;
+  FGrid.Align := alClient;
+  FGrid.BorderSpacing.Left := 16;
+  FGrid.BorderSpacing.Top := 16;
+  FGrid.BorderSpacing.Right := 16;
+  FGrid.BorderSpacing.Bottom := 16;
+  FGrid.TabOrder := 1;
+  FGrid.OnGetSubCount := @GridGetSubCount;
+  FGrid.OnGetCell := @GridGetCell;
+  FGrid.OnCompare := @GridCompare;
+  FGrid.OnDblClick := @GridDblClick;
+  FGrid.OnKeyDown := @GridKeyDown;
+end;
+
+procedure TFormMain.InitColumns;
+begin
+  FGrid.AddColumn(ColTitle, 'Монета / операция', 190, taLeftJustify, gkText);
+  FGrid.AddColumn(ColQty, 'Количество', 110, taRightJustify, gkText);
+  FGrid.AddColumn(ColPrice, 'Цена', 95, taRightJustify, gkText);
+  FGrid.AddColumn(ColValue, 'Стоимость', 95, taRightJustify, gkText);
+  FGrid.AddColumn(ColInvested, 'Инвестировано', 110, taRightJustify, gkText);
+  FGrid.AddColumn(ColPnl, 'PNL', 110, taRightJustify, gkBadge);
+end;
+
+procedure TFormMain.InitFilters;
+var
+  I, Sel: Integer;
+begin
+  cboPortfolio.Items.Clear;
+  cboPortfolio.Items.Add('Все');
+  FPortfolios := FApp.ListPortfolios;
+  for I := 0 to High(FPortfolios) do
+    cboPortfolio.Items.Add(FPortfolios[I].Name);
+  Sel := 0;
+  if FApp.GetPortfolioID > 0 then
+    for I := 0 to High(FPortfolios) do
+      if FPortfolios[I].ID = FApp.GetPortfolioID then
+      begin
+        Sel := I + 1;
+        Break;
+      end;
+  cboPortfolio.ItemIndex := Sel;
+
+  cboBase.Items.Clear;
+  FCurrencies := FApp.ListCurrencies;
+  for I := 0 to High(FCurrencies) do
+    cboBase.Items.Add(FCurrencies[I].ID);
+  Sel := cboBase.Items.IndexOf(FApp.GetVsCurrency);
+  if Sel < 0 then
+    Sel := cboBase.Items.IndexOf(DefaultVsCurrency);
+  if Sel < 0 then
+    Sel := 0;
+  cboBase.ItemIndex := Sel;
+
+  chkSmall.Checked := False;
+end;
+
+function TFormMain.SelectedPortfolioID: Int64;
+var
+  I: Integer;
+begin
+  I := cboPortfolio.ItemIndex - 1;
+  if (I >= 0) and (I < Length(FPortfolios)) then
+    Result := FPortfolios[I].ID
+  else
+    Result := 0;
+end;
+
+function TFormMain.BaseCurrency: string;
+var
+  I: Integer;
+begin
+  I := cboBase.ItemIndex;
+  if (I >= 0) and (I < cboBase.Items.Count) then
+    Result := cboBase.Items[I]
+  else
+    Result := DefaultVsCurrency;
+end;
+
+function TFormMain.DefaultPortfolioID: Int64;
+begin
+  Result := SelectedPortfolioID;
+  if Result = 0 then
+    Result := FApp.DefaultPortfolioID;
 end;
 
 procedure TFormMain.Reload;
 var
-  CoinNode, OpNode: PVirtualNode;
-  Rec: PNodeRec;
-  I, J: Integer;
+  All: TPositionRows;
+  Threshold: Double;
+  I: Integer;
 begin
-  FPortfolio := MockPortfolio;
+  All := FApp.GetPositions(SelectedPortfolioID, BaseCurrency);
+  Threshold := FApp.GetSmallBalanceThreshold;
+  FPositions := nil;
+  for I := 0 to High(All) do
+    if (not chkSmall.Checked) or (not All[I].HasQuote)
+      or (All[I].Value >= Threshold) then
+    begin
+      SetLength(FPositions, Length(FPositions) + 1);
+      FPositions[High(FPositions)] := All[I];
+    end;
+  FGrid.LoadItems(Length(FPositions));
+  UpdateStatus;
+end;
 
-  vstMain.BeginUpdate;
+function TFormMain.FocusedOp: TOpRow;
+var
+  Row: TGridRow;
+begin
+  Row := FGrid.FocusedRow;
+  if Row.Sub >= 0 then
+    Result := FPositions[Row.Item].Ops[Row.Sub]
+  else
+    Result := Default(TOpRow);
+end;
+
+procedure TFormMain.NewOp(AKind: TOpKind);
+var
+  Op: TOpRow;
+begin
+  Op := Default(TOpRow);
+  Op.Kind := AKind;
+  Op.OccurredOn := FormatDateTime('yyyy-mm-dd hh:nn', Now);
+  Op.CurID := BaseCurrency;
+  Op.BaseCurID := BaseCurrency;
+  Op.Rate := OneRate;
+  if EditTransaction(Self, FApp, Op, nil, DefaultPortfolioID, BaseCurrency) then
+    Reload;
+end;
+
+procedure TFormMain.actBuyExecute(Sender: TObject);
+begin
+  NewOp(okBuy);
+end;
+
+procedure TFormMain.actSellExecute(Sender: TObject);
+begin
+  NewOp(okSell);
+end;
+
+procedure TFormMain.actEditExecute(Sender: TObject);
+var
+  Op: TOpRow;
+  Picks: TLotPicks;
+  S: TSale;
+begin
+  Op := FocusedOp;
+  if Op.ID = 0 then
+    Exit;
+  Picks := nil;
+  if Op.Kind = okSell then
+    if FApp.GetSale(Op.ID, S, Picks) then
+      { Op уже содержит поля; Picks — текущие списания. }
+    else
+      Exit;
+  if EditTransaction(Self, FApp, Op, Picks, DefaultPortfolioID, BaseCurrency) then
+    Reload;
+end;
+
+procedure TFormMain.actDeleteExecute(Sender: TObject);
+var
+  Op: TOpRow;
+begin
+  Op := FocusedOp;
+  if Op.ID = 0 then
+    Exit;
   try
-    vstMain.Clear;
-    for I := 0 to High(FPortfolio) do
-    begin
-      CoinNode := vstMain.AddChild(nil);
-      Rec := NodeRec(CoinNode);
-      Rec^.Kind := nkCoin;
-      Rec^.Coin := I;
-      Rec^.Op := -1;
+    FApp.DeleteOp(Op.Kind, Op.ID);
+    Reload;
+  except
+    on E: EAppError do
+      Say(E.Message);
+  end;
+end;
 
-      for J := 0 to High(FPortfolio[I].Ops) do
+procedure TFormMain.RefreshExecute(Sender: TObject);
+begin
+  Reload;
+end;
+
+procedure TFormMain.RefreshRatesExecute(Sender: TObject);
+var
+  Rates: TCurRates;
+  Err: string;
+  I, J: Integer;
+  Rate: Int64;
+  N: Integer;
+begin
+  if not NbrbFetchRates(Rates, Err) then
+  begin
+    Say(Format('Курсы: %s', [Err]));
+    Exit;
+  end;
+  N := 0;
+  for I := 0 to High(FCurrencies) do
+    for J := 0 to High(FCurrencies) do
+      if NbrbCrossRate(Rates, FCurrencies[I].ID, FCurrencies[J].ID, Rate) then
       begin
-        OpNode := vstMain.AddChild(CoinNode);
-        Rec := NodeRec(OpNode);
-        Rec^.Kind := nkOp;
-        Rec^.Coin := I;
-        Rec^.Op := J;
+        FApp.SetFxRate(FCurrencies[I].ID, FCurrencies[J].ID, Rate);
+        Inc(N);
       end;
-    end;
+  Say(Format('Курсы обновлены: %d пар', [N]));
+end;
 
-    CoinNode := vstMain.GetFirst;
-    if CoinNode <> nil then
+procedure TFormMain.RefreshQuotesExecute(Sender: TObject);
+var
+  I: Integer;
+  Price: Int64;
+  Err: string;
+  N: Integer;
+begin
+  N := 0;
+  for I := 0 to High(FPositions) do
+    if CoinGeckoFetchPrice(FPositions[I].CoinID, BaseCurrency, Price, Err) then
     begin
-      vstMain.Expanded[CoinNode] := True;
-      vstMain.FocusedNode := CoinNode;
-      vstMain.Selected[CoinNode] := True;
+      FApp.SetQuote(FPositions[I].CoinID, BaseCurrency, Price);
+      Inc(N);
     end;
-  finally
-    vstMain.EndUpdate;
+  if Err <> '' then
+    Say(Format('Котировки: %d обновлено (%s)', [N, Err]))
+  else
+    Say(Format('Котировки обновлены: %d', [N]));
+  Reload;
+end;
+
+procedure TFormMain.RefreshCoinsExecute(Sender: TObject);
+var
+  Coins: TCoinRefs;
+  Err: string;
+begin
+  if not CoinGeckoFetchCoins(Coins, Err) then
+  begin
+    Say(Format('Список монет: %s', [Err]));
+    Exit;
+  end;
+  FApp.ImportCoins(Coins);
+  Say(Format('Список монет импортирован: %d', [Length(Coins)]));
+  Reload;
+end;
+
+procedure TFormMain.QuitExecute(Sender: TObject);
+begin
+  Close;
+end;
+
+procedure TFormMain.NotImplemented(Sender: TObject);
+var
+  CmdCaption: string;
+begin
+  CmdCaption := TCustomAction(Sender).Caption;
+  Say(Format('Ещё не реализовано: %s',
+    [StringReplace(CmdCaption, '&', '', [rfReplaceAll])]));
+end;
+
+procedure TFormMain.ActionsUpdate(AAction: TBasicAction; var Handled: Boolean);
+var
+  OnOp: Boolean;
+begin
+  OnOp := FocusedRowIsOp;
+  if AAction = actEdit then
+    actEdit.Enabled := OnOp
+  else if AAction = actDelete then
+    actDelete.Enabled := OnOp;
+  Handled := True;
+end;
+
+procedure TFormMain.GridGetSubCount(Sender: TObject; AItem: Integer;
+  var ACount: Integer);
+begin
+  ACount := Length(FPositions[AItem].Ops);
+end;
+
+procedure TFormMain.GridCompare(Sender: TObject; const A, B: TGridRow;
+  ACol: Integer; var AResult: Integer);
+var
+  CoinA, CoinB: TPositionRow;
+  OpA, OpB: TOpRow;
+begin
+  if A.Sub < 0 then
+  begin
+    CoinA := FPositions[A.Item];
+    CoinB := FPositions[B.Item];
+    case ACol of
+      ColTitle: AResult := CompareText(CoinA.Name, CoinB.Name);
+      ColQty: AResult := CompareValue(CoinA.Qty, CoinB.Qty);
+      ColPrice: AResult := CompareValue(CoinA.AvgPrice, CoinB.AvgPrice);
+      ColValue: AResult := CompareValue(CoinA.Value, CoinB.Value);
+      ColInvested: AResult := CompareValue(CoinA.Cost, CoinB.Cost);
+      ColPnl: AResult := CompareValue(CoinA.PnL, CoinB.PnL);
+    end;
+    Exit;
   end;
 
-  UpdateStatus;
+  OpA := FPositions[A.Item].Ops[A.Sub];
+  OpB := FPositions[B.Item].Ops[B.Sub];
+  case ACol of
+    ColTitle:
+      begin
+        AResult := CompareText(OpA.OccurredOn, OpB.OccurredOn);
+        if AResult = 0 then
+          AResult := CompareValue(Ord(OpA.Kind), Ord(OpB.Kind));
+      end;
+    ColQty: AResult := CompareValue(OpA.Qty, OpB.Qty);
+    ColPrice: AResult := CompareValue(OpA.Price, OpB.Price);
+    ColValue: AResult := CompareValue(OpA.Amount, OpB.Amount);
+    ColInvested: AResult := CompareValue(OpA.Amount, OpB.Amount);
+    ColPnl: AResult := CompareValue(OpA.PnL, OpB.PnL);
+  end;
+end;
+
+procedure TFormMain.GridGetCell(Sender: TObject; const ARow: TGridRow;
+  ACol: Integer; var AText: string; var AStyle: TGridStyle);
+var
+  Coin: TPositionRow;
+  Op: TOpRow;
+  Title: string;
+begin
+  Coin := FPositions[ARow.Item];
+  if ARow.Sub < 0 then
+  begin
+    case ACol of
+      ColTitle: AText := Coin.Name + '   ' + UpperCase(Coin.Symbol);
+      ColQty: AText := FmtQty(Coin.Qty);
+      ColPrice: AText := FmtMoney(Coin.AvgPrice);
+      ColValue:
+        if Coin.HasQuote then
+          AText := FmtMoney(Coin.Value)
+        else
+          SetMissingCell(AText, AStyle);
+      ColInvested: AText := FmtMoney(Coin.Cost);
+      ColPnl:
+        if Coin.HasQuote then
+          SetPnlCell(Coin.PnL, AText, AStyle)
+        else
+          SetMissingCell(AText, AStyle);
+    end;
+    Exit;
+  end;
+
+  Op := Coin.Ops[ARow.Sub];
+  case ACol of
+    ColTitle:
+      begin
+        Title := Op.OccurredOn + '   ' + OpKindName[Op.Kind];
+        if SelectedPortfolioID = 0 then
+          Title := Op.PortfolioName + '  ' + Title;
+        AText := Title;
+      end;
+    ColQty: AText := FmtQty(Op.Qty);
+    ColPrice: AText := FmtPrice(Op.Price);
+    ColValue: AText := FmtMoney(Op.Amount);
+    ColInvested:
+      if Op.Kind = okBuy then
+        AText := FmtMoney(Op.Amount)
+      else
+        SetMissingCell(AText, AStyle);
+    ColPnl:
+      if Op.Kind = okSell then
+        SetPnlCell(Op.PnL, AText, AStyle)
+      else
+        SetMissingCell(AText, AStyle);
+  end;
+end;
+
+procedure TFormMain.SetPnlCell(AValue: Double; out AText: string;
+  out AStyle: TGridStyle);
+begin
+  AText := FmtPnl(AValue);
+  if AValue > 0 then
+    AStyle := gsPositive
+  else if AValue < 0 then
+    AStyle := gsNegative
+  else
+    AStyle := gsMuted;
+end;
+
+procedure TFormMain.SetMissingCell(out AText: string; out AStyle: TGridStyle);
+begin
+  AText := Dash;
+  AStyle := gsMuted;
 end;
 
 procedure TFormMain.UpdateStatus;
@@ -151,38 +580,22 @@ begin
   Cost := 0;
   Value := 0;
   PnL := 0;
-  for I := 0 to High(FPortfolio) do
+  for I := 0 to High(FPositions) do
   begin
-    Cost := Cost + FPortfolio[I].Cost;
-    Value := Value + FPortfolio[I].Value;
-    PnL := PnL + FPortfolio[I].PnL;
+    Cost := Cost + FPositions[I].Cost;
+    if FPositions[I].HasQuote then
+    begin
+      Value := Value + FPositions[I].Value;
+      PnL := PnL + FPositions[I].PnL;
+    end;
   end;
-
   sbMain.SimpleText := Format('Позиций %d · Вложено %s · Стоимость %s · P&L %s',
-    [Length(FPortfolio), FmtMoney(Cost), FmtMoney(Value), FmtPnl(PnL)]);
+    [Length(FPositions), FmtMoney(Cost), FmtMoney(Value), FmtPnl(PnL)]);
 end;
 
-procedure TFormMain.btnRefreshClick(Sender: TObject);
+function TFormMain.FocusedRowIsOp: Boolean;
 begin
-  Reload;
-end;
-
-procedure TFormMain.mnuQuitClick(Sender: TObject);
-begin
-  Close;
-end;
-
-procedure TFormMain.NotImplemented(Sender: TObject);
-var
-  S: string;
-begin
-  if Sender is TMenuItem then
-    S := TMenuItem(Sender).Caption
-  else if Sender is TButton then
-    S := TButton(Sender).Caption
-  else
-    S := '';
-  Say('Ещё не реализовано: ' + StringReplace(S, '&', '', [rfReplaceAll]));
+  Result := FGrid.FocusedRow.Sub >= 0;
 end;
 
 procedure TFormMain.Say(const Msg: string);
@@ -190,135 +603,39 @@ begin
   sbMain.SimpleText := Msg;
 end;
 
-procedure TFormMain.vstMainGetText(Sender: TBaseVirtualTree;
-  Node: PVirtualNode; Column: TColumnIndex; TextType: TVSTTextType;
-  var CellText: string);
-var
-  Rec: PNodeRec;
-  Coin: TPortfolioRow;
-  Op: TOpRow;
+procedure TFormMain.GridDblClick(Sender: TObject);
 begin
-  Rec := NodeRec(Node);
-  case Rec^.Kind of
-    nkCoin:
-      begin
-        Coin := FPortfolio[Rec^.Coin];
-        case Column of
-          ColTitle: CellText := Coin.Name + '  ' + UpperCase(Coin.Symbol);
-          ColQty: CellText := FmtQty(Coin.Qty);
-          ColPrice: CellText := FmtMoney(Coin.Price);
-          ColAmount, ColFee, ColRate: CellText := Dash;
-          ColValue: CellText := FmtMoney(Coin.Value);
-          ColPnl: CellText := FmtPnl(Coin.PnL);
-        end;
-      end;
-    nkOp:
-      begin
-        Op := FPortfolio[Rec^.Coin].Ops[Rec^.Op];
-        case Column of
-          ColTitle:
-            begin
-              if Op.Kind = okBuy then
-                CellText := Op.OccurredOn + '   Покупка'
-              else
-                CellText := Op.OccurredOn + '   Продажа';
-            end;
-          ColQty: CellText := FmtQty(Op.Qty);
-          ColPrice: CellText := FmtPrice(Op.Price);
-          ColAmount: CellText := FmtMoney(Op.Amount);
-          ColFee: CellText := FmtMoney(Op.Fee / ScaleFee);
-          ColRate: CellText := FmtRate(Op.Rate);
-          ColValue: CellText := Dash;
-          ColPnl:
-            begin
-              if Op.Kind = okSell then
-                CellText := FmtPnl(Op.PnL)
-              else
-                CellText := Dash;
-            end;
-        end;
-      end;
-  end;
+  actEdit.Execute;
 end;
 
-procedure TFormMain.vstMainPaintText(Sender: TBaseVirtualTree;
-  const TargetCanvas: TCanvas; Node: PVirtualNode; Column: TColumnIndex;
-  TextType: TVSTTextType);
-var
-  Rec: PNodeRec;
-  PnL: Double;
-  HasPnL: Boolean;
-begin
-  if vstMain.Selected[Node] then
-  begin
-    TargetCanvas.Font.Color := clHighlightText;
-    Exit;
-  end;
-
-  TargetCanvas.Font.Color := vstMain.Font.Color;
-  if Column <> ColPnl then
-    Exit;
-
-  Rec := NodeRec(Node);
-  HasPnL := False;
-  PnL := 0;
-  if Rec^.Kind = nkCoin then
-  begin
-    PnL := FPortfolio[Rec^.Coin].PnL;
-    HasPnL := True;
-  end
-  else if Rec^.Kind = nkOp then
-  begin
-    PnL := FPortfolio[Rec^.Coin].Ops[Rec^.Op].PnL;
-    HasPnL := FPortfolio[Rec^.Coin].Ops[Rec^.Op].Kind = okSell;
-  end;
-
-  if not HasPnL then
-    TargetCanvas.Font.Color := clDataMuted
-  else if PnL > 0 then
-    TargetCanvas.Font.Color := clDataPositive
-  else if PnL < 0 then
-    TargetCanvas.Font.Color := clDataNegative
-  else
-    TargetCanvas.Font.Color := clDataMuted;
-end;
-
-procedure TFormMain.vstMainFocusChanged(Sender: TBaseVirtualTree;
-  Node: PVirtualNode; Column: TColumnIndex);
-begin
-  btnDelete.Enabled := (Node <> nil) and (NodeRec(Node)^.Kind = nkOp);
-end;
-
-procedure TFormMain.vstMainBeforeCellPaint(Sender: TBaseVirtualTree;
-  TargetCanvas: TCanvas; Node: PVirtualNode; Column: TColumnIndex;
-  CellPaintMode: TVTCellPaintMode; CellRect: TRect; var ContentRect: TRect);
-begin
-  if (CellPaintMode = cpmPaint) and (NodeRec(Node)^.Kind = nkCoin) then
-  begin
-    TargetCanvas.Brush.Color := clBtnFace;
-    TargetCanvas.FillRect(CellRect);
-  end;
-end;
-
-procedure TFormMain.vstMainDblClick(Sender: TObject);
-var
-  Node: PVirtualNode;
-begin
-  Node := vstMain.FocusedNode;
-  if (Node <> nil) and (NodeRec(Node)^.Kind = nkOp) then
-    Say('Ещё не реализовано: правка операции');
-end;
-
-procedure TFormMain.vstMainKeyDown(Sender: TObject; var Key: Word;
+procedure TFormMain.GridKeyDown(Sender: TObject; var Key: Word;
   Shift: TShiftState);
 begin
-  case Key of
-    VK_INSERT:
-      NotImplemented(btnBuy);
-    VK_DELETE:
-      if btnDelete.Enabled then
-        NotImplemented(btnDelete);
+  if (Key = VK_RETURN) and (Shift = []) then
+  begin
+    actEdit.Execute;
+    Key := 0;
   end;
 end;
 
+procedure TFormMain.cboBaseChange(Sender: TObject);
+begin
+  FApp.SetVsCurrency(BaseCurrency);
+  Reload;
+end;
+
+procedure TFormMain.cboPortfolioChange(Sender: TObject);
+begin
+  FApp.SetPortfolioID(SelectedPortfolioID);
+  Reload;
+end;
+
+procedure TFormMain.chkSmallChange(Sender: TObject);
+begin
+  Reload;
+end;
+
+initialization
+  RegisterClasses([TTyButton, TTyComboBox, TTyPanel, TTyLabel, TTyStatusBar,
+    TTyCheckBox]);
 end.

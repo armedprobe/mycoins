@@ -1,6 +1,6 @@
 program mycoins;
 
-{$mode objfpc}{$H+}
+{$mode objfpc}{$H+}{$codepage utf8}
 
 uses
   SysUtils, Interfaces, Forms, UIMain;
@@ -8,6 +8,7 @@ uses
 {$R *.res}
 
 begin
+  DefaultSystemCodePage := CP_UTF8;
   DefaultFormatSettings.ThousandSeparator := ' ';
   DefaultFormatSettings.DecimalSeparator := '.';
   DefaultFormatSettings.ShortDateFormat := 'yyyy-mm-dd';

@@ -1,0 +1,375 @@
+unit UILotList;
+
+{$mode objfpc}{$H+}{$codepage utf8}
+
+{ Список партий для списания в диалоге продажи. VST внутри панели: колонки
+  «Партия», «Остаток», «К списанию». Порядок меняется перетаскиванием строк,
+  «К списанию» редактируется двойным кликом или F2. }
+
+interface
+
+uses
+  Classes, SysUtils, Controls, Graphics, Forms, StdCtrls, ExtCtrls, LCLType, Math, LazUTF8,
+  {$ifdef Windows} ActiveX, {$else} laz.FakeActiveX, {$endif}
+  laz.VirtualTrees, UIPalette, UINumFmt, CoreTypes;
+
+type
+  TLotRow = record
+    PurchaseID: Int64;
+    OccurredOn: string;
+    Note: string;
+    AvailableQty: Int64;   // остаток без учёта текущей продажи
+    DeductQty: Int64;      // к списанию (редактируемое)
+  end;
+  TLotRows = array of TLotRow;
+
+  TLotListEditor = class(TCustomPanel)
+  private
+    FTree: TLazVirtualStringTree;
+    FRows: TLotRows;
+    FOnChanged: TNotifyEvent;
+    function Px(AValue: Integer): Integer;
+    procedure TreeGetText(Sender: TBaseVirtualTree; Node: PVirtualNode;
+      Column: TColumnIndex; TextType: TVSTTextType; var CellText: String);
+    procedure TreePaintText(Sender: TBaseVirtualTree; const TargetCanvas: TCanvas;
+      Node: PVirtualNode; Column: TColumnIndex; TextType: TVSTTextType);
+    procedure TreeNewText(Sender: TBaseVirtualTree; Node: PVirtualNode;
+      Column: TColumnIndex; const NewText: String);
+    procedure TreeDragOver(Sender: TBaseVirtualTree; Source: TObject;
+      Shift: TShiftState; State: TDragState; const Pt: TPoint; Mode: TDropMode;
+      var Effect: LongWord; var Accept: Boolean);
+    procedure TreeDragDrop(Sender: TBaseVirtualTree; Source: TObject;
+      DataObject: IDataObject; Formats: TFormatArray; Shift: TShiftState;
+      const Pt: TPoint; var Effect: LongWord; Mode: TDropMode);
+    procedure TreeDblClick(Sender: TObject);
+    procedure TreeKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
+    procedure LoadRows;
+  public
+    constructor Create(AOwner: TComponent); override;
+
+    { Загрузить партии. APicks — существующие списания (для правки продажи):
+      они идут первыми в своём порядке, остальные партии — после (FIFO). }
+    procedure Load(const ALots: TLotOptions; const APicks: TLotPicks);
+    { FIFO-инициализация: разложить ASaleQty по партиям по порядку строк. }
+    procedure InitFifo(ASaleQty: Int64);
+    function Picks: TLotPicks;
+    function TotalDeduct: Int64;
+    function Count: Integer;
+
+    property OnChanged: TNotifyEvent read FOnChanged write FOnChanged;
+  end;
+
+implementation
+
+const
+  ColLot = 0;
+  ColRemain = 1;
+  ColDeduct = 2;
+
+{ TLotListEditor }
+
+constructor TLotListEditor.Create(AOwner: TComponent);
+begin
+  inherited Create(AOwner);
+  BevelOuter := bvNone;
+  BorderWidth := 1;
+  ParentBackground := False;
+  Color := clGridLine;
+
+  FTree := TLazVirtualStringTree.Create(Self);
+  FTree.Parent := Self;
+  FTree.Align := alClient;
+  FTree.BorderStyle := bsNone;
+  FTree.Color := clGridCard;
+  FTree.NodeDataSize := 0;
+  FTree.TreeOptions.MiscOptions := [toEditable, toFullRepaintOnResize];
+  FTree.TreeOptions.PaintOptions := [toHideFocusRect, toShowRoot];
+  FTree.TreeOptions.SelectionOptions := [toFullRowSelect];
+  FTree.ScrollBarOptions.ScrollBars := ssAutoVertical;
+  FTree.DefaultNodeHeight := Px(28);
+  FTree.Indent := 0;
+  FTree.Margin := Px(16);
+  FTree.DragMode := dmAutomatic;
+  FTree.EditDelay := 0;
+  FTree.Header.Height := Px(32);
+  FTree.Header.Options := [hoVisible, hoColumnResize, hoAutoResize, hoAutoSpring];
+  FTree.Header.Background := clGridCard;
+  FTree.Colors.FocusedSelectionColor := clGridSelected;
+  FTree.Colors.UnfocusedSelectionColor := clGridSelected;
+  FTree.Colors.SelectionTextColor := clGridText;
+
+  with FTree.Header.Columns.Add do
+  begin
+    Text := 'Партия';
+    Width := Px(160);
+    MinWidth := Px(80);
+    Options := [coAllowClick, coEnabled, coResizable, coVisible, coAutoSpring];
+  end;
+  with FTree.Header.Columns.Add do
+  begin
+    Text := 'Остаток';
+    Width := Px(110);
+    MinWidth := Px(80);
+    Alignment := taRightJustify;
+    Options := [coAllowClick, coEnabled, coResizable, coVisible];
+  end;
+  with FTree.Header.Columns.Add do
+  begin
+    Text := 'К списанию';
+    Width := Px(130);
+    MinWidth := Px(80);
+    Alignment := taRightJustify;
+    Options := [coAllowClick, coEnabled, coResizable, coVisible, coEditable];
+  end;
+  FTree.Header.MainColumn := 0;
+  FTree.Header.AutoSizeIndex := 0;
+
+  FTree.OnGetText := @TreeGetText;
+  FTree.OnPaintText := @TreePaintText;
+  FTree.OnNewText := @TreeNewText;
+  FTree.OnDragOver := @TreeDragOver;
+  FTree.OnDragDrop := @TreeDragDrop;
+  FTree.OnDblClick := @TreeDblClick;
+  FTree.OnKeyDown := @TreeKeyDown;
+end;
+
+function TLotListEditor.Px(AValue: Integer): Integer;
+var
+  Dpi: Integer;
+begin
+  Dpi := Screen.PixelsPerInch;
+  if Dpi <= 0 then
+    Dpi := 96;
+  Result := MulDiv(AValue, Dpi, 96);
+end;
+
+procedure TLotListEditor.LoadRows;
+begin
+  FTree.BeginUpdate;
+  try
+    FTree.Clear;
+    FTree.RootNodeCount := Length(FRows);
+  finally
+    FTree.EndUpdate;
+  end;
+end;
+
+procedure TLotListEditor.Load(const ALots: TLotOptions; const APicks: TLotPicks);
+var
+  I, J: Integer;
+  Row: TLotRow;
+  Used: array of Boolean;
+begin
+  FRows := nil;
+  SetLength(Used, Length(ALots));
+
+  { Сначала существующие списания — в их порядке. }
+  for I := 0 to High(APicks) do
+    for J := 0 to High(ALots) do
+      if (ALots[J].PurchaseID = APicks[I].PurchaseID) and not Used[J] then
+      begin
+        Used[J] := True;
+        Row.PurchaseID := ALots[J].PurchaseID;
+        Row.OccurredOn := ALots[J].OccurredOn;
+        Row.Note := ALots[J].Note;
+        Row.AvailableQty := ALots[J].AvailableQty;
+        Row.DeductQty := APicks[I].Qty;
+        SetLength(FRows, Length(FRows) + 1);
+        FRows[High(FRows)] := Row;
+        Break;
+      end;
+
+  { Остальные партии — как пришли (уже FIFO от CoreApp). }
+  for J := 0 to High(ALots) do
+    if not Used[J] then
+    begin
+      Row.PurchaseID := ALots[J].PurchaseID;
+      Row.OccurredOn := ALots[J].OccurredOn;
+      Row.Note := ALots[J].Note;
+      Row.AvailableQty := ALots[J].AvailableQty;
+      Row.DeductQty := 0;
+      SetLength(FRows, Length(FRows) + 1);
+      FRows[High(FRows)] := Row;
+    end;
+
+  LoadRows;
+end;
+
+procedure TLotListEditor.InitFifo(ASaleQty: Int64);
+var
+  I: Integer;
+  Rest: Int64;
+begin
+  Rest := ASaleQty;
+  for I := 0 to High(FRows) do
+  begin
+    if Rest <= 0 then
+      FRows[I].DeductQty := 0
+    else if Rest >= FRows[I].AvailableQty then
+    begin
+      FRows[I].DeductQty := FRows[I].AvailableQty;
+      Dec(Rest, FRows[I].AvailableQty);
+    end
+    else
+    begin
+      FRows[I].DeductQty := Rest;
+      Rest := 0;
+    end;
+  end;
+  FTree.Invalidate;
+  if Assigned(FOnChanged) then
+    FOnChanged(Self);
+end;
+
+function TLotListEditor.Picks: TLotPicks;
+var
+  I: Integer;
+begin
+  Result := nil;
+  for I := 0 to High(FRows) do
+    if FRows[I].DeductQty > 0 then
+    begin
+      SetLength(Result, Length(Result) + 1);
+      Result[High(Result)].PurchaseID := FRows[I].PurchaseID;
+      Result[High(Result)].Qty := FRows[I].DeductQty;
+    end;
+end;
+
+function TLotListEditor.TotalDeduct: Int64;
+var
+  I: Integer;
+begin
+  Result := 0;
+  for I := 0 to High(FRows) do
+    Inc(Result, FRows[I].DeductQty);
+end;
+
+function TLotListEditor.Count: Integer;
+begin
+  Result := Length(FRows);
+end;
+
+procedure TLotListEditor.TreeGetText(Sender: TBaseVirtualTree; Node: PVirtualNode;
+  Column: TColumnIndex; TextType: TVSTTextType; var CellText: String);
+var
+  R: TLotRow;
+begin
+  if (Node = nil) or (Node^.Index > High(FRows)) then
+    Exit;
+  R := FRows[Node^.Index];
+  case Column of
+    ColLot:
+      if R.Note = '' then
+        CellText := R.OccurredOn
+      else
+        CellText := R.OccurredOn + '  ' + R.Note;
+    ColRemain: CellText := FmtQty(R.AvailableQty - R.DeductQty);
+    ColDeduct: CellText := FmtQty(R.DeductQty);
+  end;
+end;
+
+procedure TLotListEditor.TreePaintText(Sender: TBaseVirtualTree;
+  const TargetCanvas: TCanvas; Node: PVirtualNode; Column: TColumnIndex;
+  TextType: TVSTTextType);
+var
+  R: TLotRow;
+begin
+  if (Node = nil) or (Node^.Index > High(FRows)) then
+    Exit;
+  R := FRows[Node^.Index];
+  if (Column = ColDeduct) and (R.DeductQty = 0) then
+    TargetCanvas.Font.Color := clGridMuted
+  else if Column = ColRemain then
+    TargetCanvas.Font.Color := clGridMuted
+  else
+    TargetCanvas.Font.Color := clGridText;
+end;
+
+procedure TLotListEditor.TreeNewText(Sender: TBaseVirtualTree; Node: PVirtualNode;
+  Column: TColumnIndex; const NewText: String);
+var
+  V: Int64;
+begin
+  if (Column <> ColDeduct) or (Node = nil) or (Node^.Index > High(FRows)) then
+    Exit;
+  if ParseScaled(NewText, 8, V) and (V >= 0) then
+    FRows[Node^.Index].DeductQty := V;
+  FTree.InvalidateNode(Node);
+  if Assigned(FOnChanged) then
+    FOnChanged(Self);
+end;
+
+procedure TLotListEditor.TreeDragOver(Sender: TBaseVirtualTree; Source: TObject;
+  Shift: TShiftState; State: TDragState; const Pt: TPoint; Mode: TDropMode;
+  var Effect: LongWord; var Accept: Boolean);
+begin
+  Accept := Mode in [dmAbove, dmBelow];
+  if Accept then
+    Effect := 1; // DROPEFFECT_MOVE
+end;
+
+procedure TLotListEditor.TreeDragDrop(Sender: TBaseVirtualTree; Source: TObject;
+  DataObject: IDataObject; Formats: TFormatArray; Shift: TShiftState;
+  const Pt: TPoint; var Effect: LongWord; Mode: TDropMode);
+var
+  Src, Dst: PVirtualNode;
+  SrcIdx, DstIdx, I: Integer;
+  Row: TLotRow;
+begin
+  Src := FTree.GetFirstSelected;
+  Dst := FTree.DropTargetNode;
+  if (Src = nil) or (Dst = nil) or (Src = Dst) then
+    Exit;
+  SrcIdx := Src^.Index;
+  DstIdx := Dst^.Index;
+  if Mode = dmBelow then
+    Inc(DstIdx);
+  if (SrcIdx < 0) or (SrcIdx > High(FRows)) or (DstIdx < 0) then
+    Exit;
+  if SrcIdx = DstIdx then
+    Exit;
+
+  Row := FRows[SrcIdx];
+  if SrcIdx < DstIdx then
+  begin
+    for I := SrcIdx to DstIdx - 2 do
+      FRows[I] := FRows[I + 1];
+    FRows[DstIdx - 1] := Row;
+  end
+  else
+  begin
+    for I := SrcIdx downto DstIdx + 1 do
+      FRows[I] := FRows[I - 1];
+    FRows[DstIdx] := Row;
+  end;
+  LoadRows;
+  if Assigned(FOnChanged) then
+    FOnChanged(Self);
+end;
+
+procedure TLotListEditor.TreeDblClick(Sender: TObject);
+var
+  Node: PVirtualNode;
+begin
+  Node := FTree.FocusedNode;
+  if Node <> nil then
+    FTree.EditNode(Node, ColDeduct);
+end;
+
+procedure TLotListEditor.TreeKeyDown(Sender: TObject; var Key: Word;
+  Shift: TShiftState);
+var
+  Node: PVirtualNode;
+begin
+  if (Key = VK_F2) then
+  begin
+    Node := FTree.FocusedNode;
+    if Node <> nil then
+    begin
+      FTree.EditNode(Node, ColDeduct);
+      Key := 0;
+    end;
+  end;
+end;
+
+end.

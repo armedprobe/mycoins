@@ -7,12 +7,12 @@ Table portfolio {
 }
 
 Table coinref {
-  coin_id  text [pk, note: 'CoinGecko id: ripple, shiba-inu']
+  coin_id  text [pk, note: 'CoinGecko id: bitcoin, usd-coin']
   symbol   text [note: 'не уникален, только для отображения']
   name     text
-  icon_url text [note: 'image.small из GET /coins/{id}; NULL — ещё не загружена']
+  icon_url text [note: 'URL иконки (поле image из /coins/markets); NULL допустим']
 
-  Note: 'Справочник монет. Список — GET /api/v3/coins/list, раз в сутки. Иконка — лениво, по одной.'
+  Note: 'Справочник монет: топ-100 CoinGecko (/coins/markets) + монеты, используемые в сделках. Обновляется только вручную; выбор в сделке — только из загруженных.'
 }
 
 Table curref {
@@ -26,7 +26,7 @@ Table purchase {
   purchase_id integer   [pk, increment]
   portfolio_id integer  [ref: > portfolio.portfolio_id, not null]
   coin_id     text      [ref: > coinref.coin_id, not null]
-  occurred_on datetime  [note: 'YYYY-MM-DD']
+  occurred_on datetime  [note: 'YYYY-MM-DD HH:MM']
   cur_id      text      [ref: > curref.cur_id, not null, note: 'валюта покупки']
   base_cur_id text      [ref: > curref.cur_id, not null, note: 'основная валюта на момент ввода']
   rate        integer   [not null, note: 'Int64, 1e8: 1 cur_id = rate base_cur_id; при cur_id = base_cur_id — 100000000']
@@ -46,7 +46,7 @@ Table sale {
   sale_id     integer   [pk, increment]
   portfolio_id integer  [ref: > portfolio.portfolio_id, not null]
   coin_id     text      [ref: > coinref.coin_id, not null]
-  occurred_on datetime  [note: 'YYYY-MM-DD']
+  occurred_on datetime  [note: 'YYYY-MM-DD HH:MM']
   cur_id      text      [ref: > curref.cur_id, not null, note: 'валюта продажи']
   base_cur_id text      [ref: > curref.cur_id, not null, note: 'основная валюта на момент ввода']
   rate        integer   [not null, note: 'Int64, 1e8: 1 cur_id = rate base_cur_id; при cur_id = base_cur_id — 100000000']
