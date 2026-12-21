@@ -1,5 +1,5 @@
 {
   "$schema": "https://opencode.ai/config.json",
   "model": "opencode/deepseek-v4.1-flash-free",
-  "instructions": ["spec/MODEL.md", "spec/schema.dbml"]
+  "instructions": ["spec/1-spec-general.md", "spec/2-model.md", "spec/7-schema.dbml"]
 }

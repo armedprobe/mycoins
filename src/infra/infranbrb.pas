@@ -2,7 +2,7 @@ unit InfraNbrb;
 
 {$mode objfpc}{$H+}{$codepage utf8}
 
-{ Внешний API НБРБ (spec/MODEL.md, раздел «Источник курсов»). Без LCL.
+{ Внешний API НБРБ (spec/4-integrations.md). Без LCL.
   НБРБ отдаёт только X → BYN, поэтому BYN — пивот. }
 
 interface

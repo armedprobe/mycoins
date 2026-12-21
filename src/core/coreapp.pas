@@ -3,7 +3,7 @@ unit CoreApp;
 {$mode objfpc}{$H+}{$codepage utf8}
 
 { Фасад приложения: координация хранилища (CoreStore), расчёта (CoreCalc) и
-  валидации инвариантов модели (spec/MODEL.md). Без LCL. }
+  валидации инвариантов модели (spec/2-model.md). Без LCL. }
 
 interface
 

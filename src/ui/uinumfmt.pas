@@ -5,7 +5,7 @@ unit UINumFmt;
 interface
 
 { Форматирование и строгий разбор чисел для UI. Масштабы хранения — в CoreTypes
-  (spec/MODEL.md). Знак валюты не выводится: валюта одна на весь экран и видна
+  (spec/2-model.md). Знак валюты не выводится: валюта одна на весь экран и видна
   в тулбаре. }
 
 function FmtQty(Value: Int64): string;
@@ -17,7 +17,7 @@ function FmtPnl(Value: Double): string;
 
 { Строгий разбор десятичного числа в Int64 с масштабом ADecimals.
   Допустимы цифры, один разделитель '.' и пробелы-разделители тысяч; лишние
-  знаки после точки — ошибка, а не округление (spec/MODEL.md). }
+  знаки после точки — ошибка, а не округление (spec/2-model.md). }
 function ParseScaled(const S: string; ADecimals: Integer; out AValue: Int64): Boolean;
 
 implementation

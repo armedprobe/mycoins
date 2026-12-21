@@ -86,7 +86,6 @@ type
     FLotList: TLotListEditor;
     FCoinIDs: TStringList;   // параллельно cboCoin.Items: coin_id
     FCoins: TCoinRefs;       // загруженный справочник coinref (единственный источник выбора)
-    FSearching: Boolean;     // guard от рекурсии фильтра
     procedure SelectItem(ACbo: TTyComboBox; const AValue: string);
     function SelectedText(ACbo: TTyComboBox): string;
     function SelectedPortfolioID: Int64;
@@ -101,9 +100,7 @@ type
     procedure PrefillRate;
     function Validate(var AOp: TOpRow; var APicks: TLotPicks): Boolean;
     function CoinLabel(const C: TCoinRef): string;
-    function CoinMatches(const C: TCoinRef; const Needle: string): Boolean;
     procedure PopulateCoins(const ACoins: TCoinRefs);
-    procedure ApplyCoinFilter(const AText: string);
     function ResolveCoin(const AText: string; out AID: string): Boolean;
     procedure SetCoinTextByID(const AID: string);
   public
@@ -138,42 +135,6 @@ resourcestring
   rsErrLotsSum    = 'сумма списаний ≠ количеству';
 
 {$R *.lfm}
-
-{ Сортировка монет по имени (без учёта регистра) — для выдачи поиска. }
-procedure SortCoinRefsByName(var ACoins: TCoinRefs);
-
-  procedure QuickSort(Lo, Hi: Integer);
-  var
-    I, J: Integer;
-    Mid, Tmp: TCoinRef;
-  begin
-    if Hi <= Lo then
-      Exit;
-    I := Lo;
-    J := Hi;
-    Mid := ACoins[(Lo + Hi) div 2];
-    repeat
-      while CompareText(ACoins[I].Name, Mid.Name) < 0 do
-        Inc(I);
-      while CompareText(ACoins[J].Name, Mid.Name) > 0 do
-        Dec(J);
-      if I <= J then
-      begin
-        Tmp := ACoins[I];
-        ACoins[I] := ACoins[J];
-        ACoins[J] := Tmp;
-        Inc(I);
-        Dec(J);
-      end;
-    until I > J;
-    QuickSort(Lo, J);
-    QuickSort(I, Hi);
-  end;
-
-begin
-  if Length(ACoins) > 1 then
-    QuickSort(0, High(ACoins));
-end;
 
 function EditTransaction(AOwner: TComponent; AApp: TCoreApp; var AOp: TOpRow;
   const APicks: TLotPicks; const ADefaultPortfolioID: Int64;
@@ -284,49 +245,6 @@ begin
     cboCoin.Items.Add(CoinLabel(ACoins[I]));
     FCoinIDs.Add(ACoins[I].ID);
   end;
-end;
-
-function TFormTxEdit.CoinMatches(const C: TCoinRef; const Needle: string): Boolean;
-var
-  IdS, SymS, NameS: string;
-begin
-  IdS := LowerCase(C.ID);
-  SymS := LowerCase(C.Symbol);
-  NameS := LowerCase(C.Name);
-  Result := (Pos(Needle, IdS) > 0) or (Pos(Needle, SymS) > 0) or (Pos(Needle, NameS) > 0);
-end;
-
-procedure TFormTxEdit.ApplyCoinFilter(const AText: string);
-const
-  MaxResults = 50;
-var
-  I: Integer;
-  Needle: string;
-  Matches: TCoinRefs;
-begin
-  { Текст уже соответствует выбранному пункту (клик по списку) — не перефильтровывать. }
-  if (cboCoin.ItemIndex >= 0) and (cboCoin.ItemIndex < cboCoin.Items.Count)
-    and (cboCoin.Items[cboCoin.ItemIndex] = AText) then
-    Exit;
-  if AText = '' then
-  begin
-    PopulateCoins(FCoins);
-    Exit;
-  end;
-  Needle := LowerCase(AText);
-  Matches := nil;
-  for I := 0 to High(FCoins) do
-    if CoinMatches(FCoins[I], Needle) then
-    begin
-      SetLength(Matches, Length(Matches) + 1);
-      Matches[High(Matches)] := FCoins[I];
-    end;
-  SortCoinRefsByName(Matches);
-  if Length(Matches) > MaxResults then
-    SetLength(Matches, MaxResults);
-  PopulateCoins(Matches);
-  if Length(Matches) > 0 then
-    cboCoin.DroppedDown := True;
 end;
 
 function TFormTxEdit.ResolveCoin(const AText: string; out AID: string): Boolean;
@@ -568,15 +486,6 @@ procedure TFormTxEdit.cboCoinChange(Sender: TObject);
 begin
   if FLoading then
     Exit;
-  if not FSearching then
-  begin
-    FSearching := True;
-    try
-      ApplyCoinFilter(Trim(cboCoin.Text));
-    finally
-      FSearching := False;
-    end;
-  end;
   RefreshLots;
 end;
 

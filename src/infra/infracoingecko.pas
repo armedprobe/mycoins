@@ -2,7 +2,7 @@ unit InfraCoinGecko;
 
 {$mode objfpc}{$H+}{$codepage utf8}
 
-{ Внешний API CoinGecko (spec/MODEL.md, раздел «Котировки»). Без LCL.
+{ Внешний API CoinGecko (spec/4-integrations.md). Без LCL.
   Ошибки сети/TLS не бросаются: возвращается False и текст AError. }
 
 interface

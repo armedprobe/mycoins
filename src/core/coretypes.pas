@@ -2,7 +2,7 @@ unit CoreTypes;
 
 {$mode objfpc}{$H+}{$codepage utf8}
 
-{ Типы и масштабы модели (spec/MODEL.md). Без LCL: юнит подключается и из
+{ Типы и масштабы модели (spec/2-model.md). Без LCL: юнит подключается и из
   консольных тестов, и из форм. }
 
 interface
@@ -11,7 +11,7 @@ uses
   SysUtils;
 
 const
-  { Масштабы хранения (spec/MODEL.md, раздел «Формат хранения»). }
+  { Масштабы хранения (spec/2-model.md, раздел «Точность значений»). }
   ScaleQty   = 100000000;  // 1e8: количество и цена
   ScalePrice = 100000000;  // 1e8
   ScaleRate  = 100000000;  // 1e8: 1 cur_id = rate base_cur_id

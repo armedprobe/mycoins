@@ -28,7 +28,7 @@ Table purchase {
   coin_id     text      [ref: > coinref.coin_id, not null]
   occurred_on datetime  [note: 'YYYY-MM-DD HH:MM']
   cur_id      text      [ref: > curref.cur_id, not null, note: 'валюта покупки']
-  base_cur_id text      [ref: > curref.cur_id, not null, note: 'основная валюта на момент ввода']
+  base_cur_id text      [ref: > curref.cur_id, not null, note: 'базовая валюта учёта; всегда usd']
   rate        integer   [not null, note: 'Int64, 1e8: 1 cur_id = rate base_cur_id; при cur_id = base_cur_id — 100000000']
   qty         integer   [note: 'Int64, 1e8, > 0']
   price       integer   [note: 'Int64, 1e8, в cur_id']
@@ -48,7 +48,7 @@ Table sale {
   coin_id     text      [ref: > coinref.coin_id, not null]
   occurred_on datetime  [note: 'YYYY-MM-DD HH:MM']
   cur_id      text      [ref: > curref.cur_id, not null, note: 'валюта продажи']
-  base_cur_id text      [ref: > curref.cur_id, not null, note: 'основная валюта на момент ввода']
+  base_cur_id text      [ref: > curref.cur_id, not null, note: 'базовая валюта учёта; всегда usd']
   rate        integer   [not null, note: 'Int64, 1e8: 1 cur_id = rate base_cur_id; при cur_id = base_cur_id — 100000000']
   qty         integer   [note: 'Int64, 1e8, > 0']
   price       integer   [note: 'Int64, 1e8, в cur_id']
@@ -76,7 +76,7 @@ Table lotusage {
 
 Table fxrate {
   cur_id      text     [ref: > curref.cur_id]
-  base_cur_id text     [ref: > curref.cur_id]
+  base_cur_id text     [ref: > curref.cur_id, note: 'валюта назначения курса; при отображении — calc_cur_id']
   rate        integer  [note: 'Int64, 1e8: 1 cur_id = rate base_cur_id']
   fetched_at  datetime [note: 'ISO-8601 UTC']
 
@@ -84,7 +84,7 @@ Table fxrate {
     (cur_id, base_cur_id) [pk]
   }
 
-  Note: 'Кэш текущего курса, только для предзаполнения rate. Историю курсов не хранит.'
+  Note: 'Кэш текущего курса для предзаполнения rate и отображения значений в валюте расчёта. Историю курсов не хранит.'
 }
 
 Table quote {

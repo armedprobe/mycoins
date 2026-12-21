@@ -2,7 +2,7 @@ unit CoreStore;
 
 {$mode objfpc}{$H+}{$codepage utf8}
 
-{ Хранилище SQLite через fcl-db (sqlite3conn, sqldb). Схема — spec/schema.dbml.
+{ Хранилище SQLite через fcl-db (sqlite3conn, sqldb). Схема — spec/7-schema.dbml.
   Без LCL. Все записи — в транзакциях; ошибки целостности всплывают исключениями. }
 
 interface
