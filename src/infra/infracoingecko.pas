@@ -65,6 +65,7 @@ var
 begin
   Result := False;
   ACoins := nil;
+  AError := '';
   Raw := GetURL(TopCoinsURL, Err);
   if Err <> '' then
   begin
@@ -83,8 +84,20 @@ begin
       SetLength(ACoins, Arr.Count);
       for I := 0 to Arr.Count - 1 do
       begin
+        if not (Arr.Items[I] is TJSONObject) then
+        begin
+          ACoins := nil;
+          AError := rsUnexpectedCoins;
+          Exit;
+        end;
         Item := Arr.Items[I] as TJSONObject;
-        C.ID := Item.Get('id', '');
+        C.ID := LowerCase(Trim(Item.Get('id', '')));
+        if C.ID = '' then
+        begin
+          ACoins := nil;
+          AError := rsUnexpectedCoins;
+          Exit;
+        end;
         C.Symbol := Item.Get('symbol', '');
         C.Name := Item.Get('name', '');
         C.IconURL := Item.Get('image', '');
@@ -96,7 +109,10 @@ begin
     end;
   except
     on E: Exception do
+    begin
+      ACoins := nil;
       AError := E.Message;
+    end;
   end;
 end;
 
@@ -109,6 +125,7 @@ var
 begin
   Result := False;
   APrice := 0;
+  AError := '';
   Raw := GetURL(BaseURL + '/simple/price?ids=' + ACoinID
     + '&vs_currencies=' + ACurID, Err);
   if Err <> '' then
@@ -129,7 +146,14 @@ begin
         Exit;  // монеты нет в ответе — не ошибка, просто нет котировки
       if not (CoinObj.Elements[ACurID] is TJSONData) then
         Exit;
+      if CoinObj.Elements[ACurID].IsNull then
+        Exit;
       APrice := Round(CoinObj.Elements[ACurID].AsFloat * ScalePrice);
+      if APrice <= 0 then
+      begin
+        APrice := 0;
+        Exit;
+      end;
       Result := True;
     finally
       J.Free;

@@ -56,6 +56,7 @@ type
     function GetSale(AID: Int64; out S: TSale): Boolean;
     function InsertSale(const S: TSale): Int64;
     procedure UpdateSale(const S: TSale);
+    function SaveSale(const S: TSale; const AUsages: TLotUsages): Int64;
     procedure DeleteSale(AID: Int64);
 
     function ListUsages(ASaleID: Int64): TLotUsages;
@@ -69,12 +70,13 @@ type
 
     function GetFxRate(const ACurID, ABaseCurID: string; out R: TFxRate): Boolean;
     procedure SaveFxRate(const R: TFxRate);
+    function GetLastFxFetchedAt: string;
   end;
 
 implementation
 
 const
-  SchemaSQL: array [0..14] of string = (
+  SchemaSQL: array [0..12] of string = (
     'CREATE TABLE IF NOT EXISTS portfolio ('
       + ' portfolio_id INTEGER PRIMARY KEY AUTOINCREMENT,'
       + ' name TEXT NOT NULL UNIQUE,'
@@ -134,9 +136,7 @@ const
     'CREATE INDEX IF NOT EXISTS idx_purchase_portfolio_coin ON purchase(portfolio_id, coin_id)',
     'CREATE INDEX IF NOT EXISTS idx_purchase_date ON purchase(occurred_on, purchase_id)',
     'CREATE INDEX IF NOT EXISTS idx_sale_portfolio_coin ON sale(portfolio_id, coin_id)',
-    'CREATE INDEX IF NOT EXISTS idx_sale_date ON sale(occurred_on, sale_id)',
-    'INSERT OR IGNORE INTO curref(cur_id, cur_label) VALUES(''usd'',''Доллар США'')',
-    'INSERT OR IGNORE INTO curref(cur_id, cur_label) VALUES(''eur'',''Евро'')'
+    'CREATE INDEX IF NOT EXISTS idx_sale_date ON sale(occurred_on, sale_id)'
   );
 
   SeedCurrencies: array [0..3] of string = ('usd', 'eur', 'rub', 'byn');
@@ -270,14 +270,30 @@ begin
     SetParam('n', DefaultPortfolioName);
     FQ.ExecSQL;
     FQ.Close;
-    FQ.SQL.Text := 'INSERT OR IGNORE INTO setting(setting_id, setting_value) VALUES(:id, :v)';
+    FQ.SQL.Text := 'INSERT INTO setting(setting_id, setting_value) VALUES(:id, :v)'
+      + ' ON CONFLICT(setting_id) DO UPDATE SET setting_value = excluded.setting_value';
     SetParam('id', SettingVsCurrency);
-    SetParam('v', DefaultVsCurrency);
+    SetParam('v', DefaultBaseCur);
+    FQ.ExecSQL;
+    FQ.Close;
+    FQ.SQL.Text := 'INSERT OR IGNORE INTO setting(setting_id, setting_value) VALUES(:id, :v)';
+    SetParam('id', SettingCalcCur);
+    SetParam('v', DefaultCalcCur);
+    FQ.ExecSQL;
+    FQ.Close;
+    FQ.SQL.Text := 'INSERT OR IGNORE INTO setting(setting_id, setting_value) VALUES(:id, :v)';
+    SetParam('id', SettingPortfolioID);
+    SetParam('v', '0');
     FQ.ExecSQL;
     FQ.Close;
     FQ.SQL.Text := 'INSERT OR IGNORE INTO setting(setting_id, setting_value) VALUES(:id, :v)';
     SetParam('id', SettingSmallBalance);
     SetParam('v', FloatToStr(DefaultSmallBalance));
+    FQ.ExecSQL;
+    FQ.Close;
+    FQ.SQL.Text := 'INSERT OR IGNORE INTO setting(setting_id, setting_value) VALUES(:id, :v)';
+    SetParam('id', SettingHideSmallBalances);
+    SetParam('v', DefaultHideSmallBalances);
     FQ.ExecSQL;
     FTran.Commit;
   except
@@ -779,6 +795,62 @@ begin
   end;
 end;
 
+function TStore.SaveSale(const S: TSale; const AUsages: TLotUsages): Int64;
+var
+  I: Integer;
+  SaleID: Int64;
+  U: TLotUsage;
+begin
+  FTran.StartTransaction;
+  try
+    if S.ID <> 0 then
+    begin
+      SaleID := S.ID;
+      FQ.Close;
+      FQ.SQL.Text := 'UPDATE sale SET portfolio_id = :portfolio_id, coin_id = :coin_id,'
+        + ' occurred_on = :occurred_on, cur_id = :cur_id, base_cur_id = :base_cur_id,'
+        + ' rate = :rate, qty = :qty, price = :price, fee = :fee, note = :note'
+        + ' WHERE sale_id = :sale_id';
+      BindSaleFields(S);
+      SetParam('sale_id', SaleID);
+      FQ.ExecSQL;
+      FQ.Close;
+      FQ.SQL.Text := 'DELETE FROM lotusage WHERE sale_id = :id';
+      SetParam('id', SaleID);
+      FQ.ExecSQL;
+    end
+    else
+    begin
+      FQ.Close;
+      FQ.SQL.Text := 'INSERT INTO sale(portfolio_id, coin_id, occurred_on, cur_id,'
+        + ' base_cur_id, rate, qty, price, fee, note)'
+        + ' VALUES(:portfolio_id, :coin_id, :occurred_on, :cur_id,'
+        + ' :base_cur_id, :rate, :qty, :price, :fee, :note)';
+      BindSaleFields(S);
+      FQ.ExecSQL;
+      SaleID := LastInsertID;
+    end;
+
+    for I := 0 to High(AUsages) do
+    begin
+      U := AUsages[I];
+      FQ.Close;
+      FQ.SQL.Text := 'INSERT INTO lotusage(sale_id, purchase_id, qty)'
+        + ' VALUES(:sid, :pid, :qty)';
+      SetParam('sid', SaleID);
+      SetParam('pid', U.PurchaseID);
+      SetParam('qty', U.Qty);
+      FQ.ExecSQL;
+    end;
+
+    FTran.Commit;
+    Result := SaleID;
+  except
+    FTran.Rollback;
+    raise;
+  end;
+end;
+
 procedure TStore.DeleteSale(AID: Int64);
 begin
   FTran.StartTransaction;
@@ -1016,6 +1088,23 @@ begin
   except
     FTran.Rollback;
     raise;
+  end;
+end;
+
+function TStore.GetLastFxFetchedAt: string;
+begin
+  FQ.Close;
+  FQ.SQL.Text := 'SELECT MAX(fetched_at) AS f FROM fxrate WHERE fetched_at IS NOT NULL';
+  FTran.StartTransaction;
+  try
+    FQ.Open;
+    if FQ.EOF or FQ.FieldByName('f').IsNull then
+      Result := ''
+    else
+      Result := FQ.FieldByName('f').AsString;
+  finally
+    FQ.Close;
+    FTran.Commit;
   end;
 end;
 

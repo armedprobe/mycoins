@@ -57,14 +57,14 @@ resourcestring
 
 function LotCost(const P: TPurchase): Double;
 begin
-  Result := (P.Qty / ScaleQty) * (P.Price / ScalePrice) * (P.Rate / ScaleRate)
-    + (P.Fee / ScaleFee) * (P.Rate / ScaleRate);
+  Result := ((P.Qty / ScaleQty) * (P.Price / ScalePrice) + P.Fee / ScaleFee)
+    * (P.Rate / ScaleRate);
 end;
 
 function SaleRevenue(const S: TSale): Double;
 begin
-  Result := (S.Qty / ScaleQty) * (S.Price / ScalePrice) * (S.Rate / ScaleRate)
-    - (S.Fee / ScaleFee) * (S.Rate / ScaleRate);
+  Result := ((S.Qty / ScaleQty) * (S.Price / ScalePrice) - S.Fee / ScaleFee)
+    * (S.Rate / ScaleRate);
 end;
 
 function DeductedCost(const P: TPurchase; AUsed: Int64): Double;
@@ -264,7 +264,8 @@ begin
     Op.Price := P.Price;
     Op.Fee := P.Fee;
     Op.Rate := P.Rate;
-    Op.Amount := (P.Qty / ScaleQty) * (P.Price / ScalePrice);
+    Op.Amount := (P.Qty / ScaleQty) * (P.Price / ScalePrice)
+      * (P.Rate / ScaleRate);
     Op.PnL := 0;
     SetLength(APositions[K].Ops, Length(APositions[K].Ops) + 1);
     APositions[K].Ops[High(APositions[K].Ops)] := Op;
@@ -296,7 +297,8 @@ begin
     Op.Price := S.Price;
     Op.Fee := S.Fee;
     Op.Rate := S.Rate;
-    Op.Amount := (S.Qty / ScaleQty) * (S.Price / ScalePrice);
+    Op.Amount := (S.Qty / ScaleQty) * (S.Price / ScalePrice)
+      * (S.Rate / ScaleRate);
     Op.PnL := SalePnl(S, AUsages, APurchases);
     SetLength(APositions[K].Ops, Length(APositions[K].Ops) + 1);
     APositions[K].Ops[High(APositions[K].Ops)] := Op;

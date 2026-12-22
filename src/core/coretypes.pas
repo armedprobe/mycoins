@@ -19,13 +19,21 @@ const
   OneRate    = 100000000;  // rate при cur_id = base_cur_id
 
   { Настройки (таблица setting). }
-  SettingVsCurrency   = 'vs_currency';
-  SettingPortfolioID  = 'portfolio_id';
-  SettingSmallBalance = 'small_balance_threshold';
+  SettingVsCurrency       = 'vs_currency';
+  SettingCalcCur          = 'calc_cur_id';
+  SettingPortfolioID      = 'portfolio_id';
+  SettingSmallBalance     = 'small_balance_threshold';
+  SettingHideSmallBalances = 'hide_small_balances';
 
-  DefaultVsCurrency    = 'usd';
-  DefaultPortfolioName = 'Основной';
-  DefaultSmallBalance  = 0.1;
+  DefaultVsCurrency        = 'usd';
+  DefaultBaseCur           = 'usd';
+  DefaultCalcCur           = 'usd';
+  DefaultPortfolioName     = 'Основной';
+  DefaultSmallBalance      = 0.1;
+  DefaultHideSmallBalances = '0';
+
+  { Допустимые валюты расчёта (spec/2-model.md §2.7). }
+  CalcCurrencies: array [0..1] of string = ('usd', 'byn');
 
   { Произвольные операции: падение на нарушение инвариантов модели. }
 type
@@ -123,7 +131,7 @@ type
     Price: Int64;
     Fee: Int64;
     Rate: Int64;
-    Amount: Double;        // qty*price, в валюте сделки
+    Amount: Double;        // qty*price*rate, в базовой валюте, без комиссии
     PnL: Double;           // только для продажи, в базовой валюте
   end;
   TOpRows = array of TOpRow;

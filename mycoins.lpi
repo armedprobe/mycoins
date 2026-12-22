@@ -68,12 +68,25 @@
         <UnitName Value="UIGrid"/>
       </Unit>
       <Unit>
-        <Filename Value="src/ui/uitxedit.pas"/>
+        <Filename Value="src/ui/uigridstyle.pas"/>
         <IsPartOfProject Value="True"/>
-        <ComponentName Value="FormTxEdit"/>
+        <UnitName Value="UIGridStyle"/>
+      </Unit>
+      <Unit>
+        <Filename Value="src/ui/uibuyform.pas"/>
+        <IsPartOfProject Value="True"/>
+        <ComponentName Value="FormBuy"/>
         <HasResources Value="True"/>
         <ResourceBaseClass Value="Form"/>
-        <UnitName Value="UITxEdit"/>
+        <UnitName Value="UIBuyForm"/>
+      </Unit>
+      <Unit>
+        <Filename Value="src/ui/uisellform.pas"/>
+        <IsPartOfProject Value="True"/>
+        <ComponentName Value="FormSell"/>
+        <HasResources Value="True"/>
+        <ResourceBaseClass Value="Form"/>
+        <UnitName Value="UISellForm"/>
       </Unit>
       <Unit>
         <Filename Value="src/ui/uilotlist.pas"/>

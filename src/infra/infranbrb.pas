@@ -83,7 +83,7 @@ begin
   try
     J := GetJSON(Raw);
     try
-      if not (J is TJSONArray) then
+      if not (J is TJSONArray) or (TJSONArray(J).Count = 0) then
       begin
         AError := rsUnexpectedNbrb;
         Exit;
@@ -92,10 +92,22 @@ begin
       SetLength(ARates, Arr.Count);
       for I := 0 to Arr.Count - 1 do
       begin
+        if not (Arr.Items[I] is TJSONObject) then
+        begin
+          ARates := nil;
+          AError := rsUnexpectedNbrb;
+          Exit;
+        end;
         Item := Arr.Items[I] as TJSONObject;
-        Abbr := LowerCase(Item.Get('Cur_Abbreviation', ''));
+        Abbr := LowerCase(Trim(Item.Get('Cur_Abbreviation', '')));
         Scale := Item.Get('Cur_Scale', 1);
         Official := Item.Get('Cur_OfficialRate', 0.0);
+        if (Abbr = '') or (Scale <= 0) or (Official <= 0) then
+        begin
+          ARates := nil;
+          AError := rsUnexpectedNbrb;
+          Exit;
+        end;
         R.CurID := Abbr;
         R.RateToByn := Round(Official / Scale * ScaleRate);
         ARates[I] := R;

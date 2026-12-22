@@ -6,12 +6,12 @@ unit UIMain;
 interface
 
 uses
-  Classes, SysUtils, Forms, Controls, Graphics, Dialogs,
+  Classes, SysUtils, DateUtils, Forms, Controls, Graphics, Dialogs,
   Menus, ExtCtrls, ActnList, LCLType, Math,
   tyControls.Button, tyControls.ComboBox, tyControls.Panel,
   tyControls.TyLabel, tyControls.StatusBar, tyControls.Controller,
-  tyControls.Types, tyControls.CheckBox, tyControls.Dialogs,
-  UINumFmt, UIGrid, UIPalette, UITxEdit,
+  tyControls.Types, tyControls.Dialogs,
+  UINumFmt, UIGrid, UIBuyForm, UISellForm,
   CoreTypes, CoreApp, InfraCoinGecko, InfraNbrb;
 
 type
@@ -24,6 +24,7 @@ type
     actEdit: TAction;
     actDelete: TAction;
     actRefresh: TAction;
+    actSmallBalances: TAction;
     actRefreshRates: TAction;
     actRefreshQuotes: TAction;
     actRefreshCoins: TAction;
@@ -41,6 +42,7 @@ type
     mnuRefreshCoins: TMenuItem;
     mnuServiceSep: TMenuItem;
     mnuRefreshView: TMenuItem;
+    mnuSmallBalances: TMenuItem;
     mnuHelp: TMenuItem;
     mnuAbout: TMenuItem;
     pnlTop: TTyPanel;
@@ -48,7 +50,6 @@ type
     btnSell: TTyButton;
     btnDelete: TTyButton;
     btnRefresh: TTyButton;
-    chkSmall: TTyCheckBox;
     lblBase: TTyLabel;
     cboBase: TTyComboBox;
     lblPortfolio: TTyLabel;
@@ -70,7 +71,7 @@ type
     procedure QuitExecute(Sender: TObject);
     procedure cboBaseChange(Sender: TObject);
     procedure cboPortfolioChange(Sender: TObject);
-    procedure chkSmallChange(Sender: TObject);
+    procedure actSmallBalancesExecute(Sender: TObject);
     procedure GridGetSubCount(Sender: TObject; AItem: Integer; var ACount: Integer);
     procedure GridGetCell(Sender: TObject; const ARow: TGridRow; ACol: Integer;
       var AText: string; var AStyle: TGridStyle);
@@ -83,20 +84,23 @@ type
     FGrid: TGridCard;
     FPositions: TPositionRows;
     FPortfolios: TPortfolios;
-    FCurrencies: TCurRefs;
+    FDisplayRate: Double;
+    FHasDisplayRate: Boolean;
     procedure PlaceOnMonitorAt(const AValue: string);
     procedure CreateGrid;
     procedure InitColumns;
     procedure InitFilters;
     procedure Reload;
     function SelectedPortfolioID: Int64;
-    function BaseCurrency: string;
+    function CalcCurrency: string;
     function ResolveDefaultPortfolioID: Int64;
     function FocusedOp: TOpRow;
     procedure NewOp(AKind: TOpKind);
     procedure SetPnlCell(AValue: Double; out AText: string;
       out AStyle: TGridStyle);
     procedure SetMissingCell(out AText: string; out AStyle: TGridStyle);
+    function DisplayMoney(AValueUSD: Double): string;
+    function DisplayPnl(AValueUSD: Double): string;
     function FocusedRowIsOp: Boolean;
     procedure Say(const Msg: string);
     procedure UpdateStatus;
@@ -124,7 +128,9 @@ const
 resourcestring
   rsRatesError = 'Курсы: %s';
   rsRatesUpdated = 'Курсы обновлены: %d пар';
-  rsQuotesPartial = 'Котировки: %d обновлено (%s)';
+  rsRatesUpToDate = 'Курсы уже обновлены сегодня (UTC)';
+  rsQuotesPartial = 'Котировки: %d обновлено, %d не обновлено (%s)';
+  rsQuotesNoData = 'нет данных';
   rsQuotesUpdated = 'Котировки обновлены: %d';
   rsCoinsError = 'Загрузка монет: %s';
   rsCoinsImported = 'Загружено монет: %d';
@@ -249,9 +255,9 @@ procedure TFormMain.InitColumns;
 begin
   FGrid.AddColumn(ColTitle, 'Монета / операция', 190, taLeftJustify, gkText);
   FGrid.AddColumn(ColQty, 'Количество', 110, taRightJustify, gkText);
-  FGrid.AddColumn(ColPrice, 'Цена', 95, taRightJustify, gkText);
-  FGrid.AddColumn(ColValue, 'Стоимость', 95, taRightJustify, gkText);
-  FGrid.AddColumn(ColInvested, 'Инвестировано', 110, taRightJustify, gkText);
+  FGrid.AddColumn(ColPrice, 'Цена', 120, taRightJustify, gkText);
+  FGrid.AddColumn(ColValue, 'Стоимость', 120, taRightJustify, gkText);
+  FGrid.AddColumn(ColInvested, 'Инвестировано', 140, taRightJustify, gkText);
   FGrid.AddColumn(ColPnl, 'PNL', 110, taRightJustify, gkBadge);
 end;
 
@@ -275,17 +281,16 @@ begin
   cboPortfolio.ItemIndex := Sel;
 
   cboBase.Items.Clear;
-  FCurrencies := FApp.ListCurrencies;
-  for I := 0 to High(FCurrencies) do
-    cboBase.Items.Add(FCurrencies[I].ID);
-  Sel := cboBase.Items.IndexOf(FApp.GetVsCurrency);
+  cboBase.Items.Add(CalcCurrencies[0]);
+  cboBase.Items.Add(CalcCurrencies[1]);
+  Sel := cboBase.Items.IndexOf(FApp.GetCalcCurrency);
   if Sel < 0 then
-    Sel := cboBase.Items.IndexOf(DefaultVsCurrency);
+    Sel := cboBase.Items.IndexOf(DefaultCalcCur);
   if Sel < 0 then
     Sel := 0;
   cboBase.ItemIndex := Sel;
 
-  chkSmall.Checked := False;
+  actSmallBalances.Checked := FApp.GetHideSmallBalances;
 end;
 
 function TFormMain.SelectedPortfolioID: Int64;
@@ -299,7 +304,7 @@ begin
     Result := 0;
 end;
 
-function TFormMain.BaseCurrency: string;
+function TFormMain.CalcCurrency: string;
 var
   I: Integer;
 begin
@@ -307,7 +312,7 @@ begin
   if (I >= 0) and (I < cboBase.Items.Count) then
     Result := cboBase.Items[I]
   else
-    Result := DefaultVsCurrency;
+    Result := DefaultCalcCur;
 end;
 
 function TFormMain.ResolveDefaultPortfolioID: Int64;
@@ -322,12 +327,22 @@ var
   All: TPositionRows;
   Threshold: Double;
   I: Integer;
+  Rate: Int64;
 begin
-  All := FApp.GetPositions(SelectedPortfolioID, BaseCurrency);
+  All := FApp.GetPositions(SelectedPortfolioID, DefaultBaseCur);
+  FHasDisplayRate := True;
+  FDisplayRate := 1;
+  if CalcCurrency <> DefaultBaseCur then
+  begin
+    FHasDisplayRate := FApp.GetFxRate(DefaultBaseCur, CalcCurrency, Rate);
+    if FHasDisplayRate then
+      FDisplayRate := Rate / ScaleRate;
+  end;
+
   Threshold := FApp.GetSmallBalanceThreshold;
   FPositions := nil;
   for I := 0 to High(All) do
-    if (not chkSmall.Checked) or (not All[I].HasQuote)
+    if (not actSmallBalances.Checked) or (not All[I].HasQuote)
       or (All[I].Value >= Threshold) then
     begin
       SetLength(FPositions, Length(FPositions) + 1);
@@ -351,14 +366,19 @@ end;
 procedure TFormMain.NewOp(AKind: TOpKind);
 var
   Op: TOpRow;
+  Saved: Boolean;
 begin
   Op := Default(TOpRow);
   Op.Kind := AKind;
   Op.OccurredOn := FormatDateTime('yyyy-mm-dd hh:nn', Now);
-  Op.CurID := BaseCurrency;
-  Op.BaseCurID := BaseCurrency;
+  Op.CurID := DefaultBaseCur;
+  Op.BaseCurID := DefaultBaseCur;
   Op.Rate := OneRate;
-  if EditTransaction(Self, FApp, Op, nil, ResolveDefaultPortfolioID, BaseCurrency) then
+  if AKind = okBuy then
+    Saved := EditBuy(Self, FApp, Op, ResolveDefaultPortfolioID)
+  else
+    Saved := EditSell(Self, FApp, Op, nil, ResolveDefaultPortfolioID);
+  if Saved then
     Reload;
 end;
 
@@ -377,17 +397,21 @@ var
   Op: TOpRow;
   Picks: TLotPicks;
   S: TSale;
+  Saved: Boolean;
 begin
   Op := FocusedOp;
   if Op.ID = 0 then
     Exit;
   Picks := nil;
-  if Op.Kind = okSell then
-    if FApp.GetSale(Op.ID, S, Picks) then
-      { Op уже содержит поля; Picks — текущие списания. }
-    else
+  if Op.Kind = okBuy then
+    Saved := EditBuy(Self, FApp, Op, ResolveDefaultPortfolioID)
+  else
+  begin
+    if not FApp.GetSale(Op.ID, S, Picks) then
       Exit;
-  if EditTransaction(Self, FApp, Op, Picks, ResolveDefaultPortfolioID, BaseCurrency) then
+    Saved := EditSell(Self, FApp, Op, Picks, ResolveDefaultPortfolioID);
+  end;
+  if Saved then
     Reload;
 end;
 
@@ -418,52 +442,80 @@ end;
 procedure TFormMain.RefreshRatesExecute(Sender: TObject);
 var
   Rates: TCurRates;
-  Err: string;
+  Err, Last, UtcDate, Msg: string;
+  Curs: TCurRefs;
   I, J: Integer;
   Rate: Int64;
   N: Integer;
 begin
+  UtcDate := FormatDateTime('yyyy-mm-dd', LocalTimeToUniversal(Now));
+  Last := FApp.GetLastFxFetchedAt;
+  if (Length(Last) >= 10) and (Copy(Last, 1, 10) = UtcDate) then
+  begin
+    Say(rsRatesUpToDate);
+    Exit;
+  end;
+
   if not NbrbFetchRates(Rates, Err) then
   begin
     Say(Format(rsRatesError, [Err]));
     Exit;
   end;
+  Curs := FApp.ListCurrencies;
   N := 0;
-  for I := 0 to High(FCurrencies) do
-    for J := 0 to High(FCurrencies) do
-      if NbrbCrossRate(Rates, FCurrencies[I].ID, FCurrencies[J].ID, Rate) then
+  for I := 0 to High(Curs) do
+    for J := 0 to High(Curs) do
+      if NbrbCrossRate(Rates, Curs[I].ID, Curs[J].ID, Rate) then
       begin
-        FApp.SetFxRate(FCurrencies[I].ID, FCurrencies[J].ID, Rate);
+        FApp.SetFxRate(Curs[I].ID, Curs[J].ID, Rate);
         Inc(N);
       end;
-  Say(Format(rsRatesUpdated, [N]));
+  Msg := Format(rsRatesUpdated, [N]);
+  Reload;
+  Say(Msg);
 end;
 
 procedure TFormMain.RefreshQuotesExecute(Sender: TObject);
 var
   I: Integer;
   Price: Int64;
-  Err: string;
-  N: Integer;
+  Err, FirstErr, Msg: string;
+  N, Failed: Integer;
 begin
   N := 0;
+  Failed := 0;
+  FirstErr := '';
   for I := 0 to High(FPositions) do
-    if CoinGeckoFetchPrice(FPositions[I].CoinID, BaseCurrency, Price, Err) then
+  begin
+    Err := '';
+    if CoinGeckoFetchPrice(FPositions[I].CoinID, DefaultBaseCur, Price, Err) then
     begin
-      FApp.SetQuote(FPositions[I].CoinID, BaseCurrency, Price);
+      FApp.SetQuote(FPositions[I].CoinID, DefaultBaseCur, Price);
       Inc(N);
+    end
+    else
+    begin
+      Inc(Failed);
+      if (Err <> '') and (FirstErr = '') then
+        FirstErr := Err;
     end;
-  if Err <> '' then
-    Say(Format(rsQuotesPartial, [N, Err]))
+  end;
+  if Failed > 0 then
+  begin
+    if FirstErr = '' then
+      FirstErr := rsQuotesNoData;
+    Msg := Format(rsQuotesPartial, [N, Failed, FirstErr]);
+  end
   else
-    Say(Format(rsQuotesUpdated, [N]));
+    Msg := Format(rsQuotesUpdated, [N]);
   Reload;
+  Say(Msg);
 end;
 
 procedure TFormMain.RefreshCoinsExecute(Sender: TObject);
 var
   Coins: TCoinRefs;
-  Err: string;
+  Err, Msg: string;
 begin
   { Ручное обновление: только топ-100 CoinGecko, автоматически не вызывается. }
   if not CoinGeckoFetchCoins(Coins, Err) then
@@ -472,8 +524,9 @@ begin
     Exit;
   end;
   FApp.ImportCoins(Coins);
-  Say(Format(rsCoinsImported, [Length(Coins)]));
+  Msg := Format(rsCoinsImported, [Length(Coins)]);
   Reload;
+  Say(Msg);
 end;
 
 procedure TFormMain.QuitExecute(Sender: TObject);
@@ -559,16 +612,24 @@ begin
     case ACol of
       ColTitle: AText := Coin.Name + '   ' + UpperCase(Coin.Symbol);
       ColQty: AText := FmtQty(Coin.Qty);
-      ColPrice: AText := FmtMoney(Coin.AvgPrice);
-      ColValue:
-        if Coin.HasQuote then
-          AText := FmtMoney(Coin.Value)
+      ColPrice:
+        if FHasDisplayRate then
+          AText := FmtMoney(Coin.AvgPrice * FDisplayRate)
         else
           SetMissingCell(AText, AStyle);
-      ColInvested: AText := FmtMoney(Coin.Cost);
+      ColValue:
+        if FHasDisplayRate and Coin.HasQuote then
+          AText := FmtMoney(Coin.Value * FDisplayRate)
+        else
+          SetMissingCell(AText, AStyle);
+      ColInvested:
+        if FHasDisplayRate then
+          AText := FmtMoney(Coin.Cost * FDisplayRate)
+        else
+          SetMissingCell(AText, AStyle);
       ColPnl:
-        if Coin.HasQuote then
-          SetPnlCell(Coin.PnL, AText, AStyle)
+        if FHasDisplayRate and Coin.HasQuote then
+          SetPnlCell(Coin.PnL * FDisplayRate, AText, AStyle)
         else
           SetMissingCell(AText, AStyle);
     end;
@@ -586,15 +647,29 @@ begin
       end;
     ColQty: AText := FmtQty(Op.Qty);
     ColPrice: AText := FmtPrice(Op.Price);
-    ColValue: AText := FmtMoney(Op.Amount);
+    ColValue:
+      if FHasDisplayRate then
+        AText := FmtMoney(Op.Amount * FDisplayRate)
+      else
+        SetMissingCell(AText, AStyle);
     ColInvested:
       if Op.Kind = okBuy then
-        AText := FmtMoney(Op.Amount)
+      begin
+        if FHasDisplayRate then
+          AText := FmtMoney(Op.Amount * FDisplayRate)
+        else
+          SetMissingCell(AText, AStyle);
+      end
       else
         SetMissingCell(AText, AStyle);
     ColPnl:
       if Op.Kind = okSell then
-        SetPnlCell(Op.PnL, AText, AStyle)
+      begin
+        if FHasDisplayRate then
+          SetPnlCell(Op.PnL * FDisplayRate, AText, AStyle)
+        else
+          SetMissingCell(AText, AStyle);
+      end
       else
         SetMissingCell(AText, AStyle);
   end;
@@ -618,6 +693,22 @@ begin
   AStyle := gsMuted;
 end;
 
+function TFormMain.DisplayMoney(AValueUSD: Double): string;
+begin
+  if FHasDisplayRate then
+    Result := FmtMoney(AValueUSD * FDisplayRate)
+  else
+    Result := Dash;
+end;
+
+function TFormMain.DisplayPnl(AValueUSD: Double): string;
+begin
+  if FHasDisplayRate then
+    Result := FmtPnl(AValueUSD * FDisplayRate)
+  else
+    Result := Dash;
+end;
+
 procedure TFormMain.UpdateStatus;
 var
   I: Integer;
@@ -636,7 +727,7 @@ begin
     end;
   end;
   sbMain.SimpleText := Format(rsStatusSummary,
-    [Length(FPositions), FmtMoney(Cost), FmtMoney(Value), FmtPnl(PnL)]);
+    [Length(FPositions), DisplayMoney(Cost), DisplayMoney(Value), DisplayPnl(PnL)]);
 end;
 
 function TFormMain.FocusedRowIsOp: Boolean;
@@ -666,7 +757,7 @@ end;
 
 procedure TFormMain.cboBaseChange(Sender: TObject);
 begin
-  FApp.SetVsCurrency(BaseCurrency);
+  FApp.SetCalcCurrency(CalcCurrency);
   Reload;
 end;
 
@@ -676,12 +767,12 @@ begin
   Reload;
 end;
 
-procedure TFormMain.chkSmallChange(Sender: TObject);
+procedure TFormMain.actSmallBalancesExecute(Sender: TObject);
 begin
+  FApp.SetHideSmallBalances(actSmallBalances.Checked);
   Reload;
 end;
 
 initialization
-  RegisterClasses([TTyButton, TTyComboBox, TTyPanel, TTyLabel, TTyStatusBar,
-    TTyCheckBox]);
+  RegisterClasses([TTyButton, TTyComboBox, TTyPanel, TTyLabel, TTyStatusBar]);
 end.

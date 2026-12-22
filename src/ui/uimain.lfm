@@ -2,22 +2,23 @@ object FormMain: TFormMain
   Left = 0
   Height = 640
   Top = 0
-  Width = 945
+  Width = 1024
   Caption = 'mycoins'
   ClientHeight = 640
-  ClientWidth = 945
+  ClientWidth = 1024
   Constraints.MinHeight = 480
-  Constraints.MinWidth = 900
+  Constraints.MinWidth = 1024
   Font.Height = -13
   Menu = mnuMain
   Position = poScreenCenter
+  Scaled = True
   LCLVersion = '4.8.0.0'
   OnCreate = FormCreate
   object pnlTop: TTyPanel
     Left = 0
     Height = 40
     Top = 0
-    Width = 945
+    Width = 1024
     TabOrder = 0
     StyleOverride = 'background: var(--form-bg); border-style: none; padding: 0px;'
     Align = alTop
@@ -75,21 +76,8 @@ object FormMain: TFormMain
       BorderSpacing.Bottom = 4
       Action = actRefresh
     end
-    object chkSmall: TTyCheckBox
-      Left = 456
-      Height = 32
-      Top = 4
-      Width = 140
-      TabOrder = 6
-      Constraints.MinHeight = 25
-      Constraints.MinWidth = 115
-      BorderSpacing.Top = 4
-      BorderSpacing.Bottom = 4
-      Caption = 'Small Balances'
-      OnChange = chkSmallChange
-    end
     object cboPortfolio: TTyComboBox
-      Left = 621
+      Left = 664
       Height = 32
       Top = 4
       Width = 128
@@ -108,7 +96,7 @@ object FormMain: TFormMain
       Align = alRight
     end
     object lblPortfolio: TTyLabel
-      Left = 549
+      Left = 592
       Height = 32
       Top = 4
       Width = 64
@@ -120,18 +108,18 @@ object FormMain: TFormMain
       Align = alRight
     end
     object cboBase: TTyComboBox
-      Left = 817
+      Left = 916
       Height = 32
       Top = 4
-      Width = 120
+      Width = 100
       TabOrder = 5
       Constraints.MinHeight = 32
       BorderSpacing.Top = 4
       BorderSpacing.Right = 8
       BorderSpacing.Bottom = 4
       Items.Strings = (
-        'byn'
         'usd'
+        'byn'
       )
       ItemIndex = -1
       Text = 'usd'
@@ -139,15 +127,15 @@ object FormMain: TFormMain
       Align = alRight
     end
     object lblBase: TTyLabel
-      Left = 757
+      Left = 800
       Height = 32
       Top = 4
-      Width = 52
+      Width = 108
       Constraints.MinHeight = 15
       BorderSpacing.Top = 4
       BorderSpacing.Right = 8
       BorderSpacing.Bottom = 4
-      Caption = 'Валюта'
+      Caption = 'Валюта расчёта'
       Align = alRight
     end
   end
@@ -155,7 +143,7 @@ object FormMain: TFormMain
     Left = 0
     Height = 24
     Top = 616
-    Width = 945
+    Width = 1024
     TabOrder = 1
     Panels = <>
     SimplePanel = True
@@ -192,6 +180,9 @@ object FormMain: TFormMain
       end
       object mnuRefreshView: TMenuItem
         Action = actRefresh
+      end
+      object mnuSmallBalances: TMenuItem
+        Action = actSmallBalances
       end
     end
     object mnuHelp: TMenuItem
@@ -244,6 +235,12 @@ object FormMain: TFormMain
       ShortCut = 116
       OnExecute = RefreshExecute
     end
+    object actSmallBalances: TAction
+      Category = 'Сервис'
+      Caption = 'Скрывать малые &остатки'
+      AutoCheck = True
+      OnExecute = actSmallBalancesExecute
+    end
     object actRefreshRates: TAction
       Category = 'Сервис'
       Caption = 'Обновить &курсы'
@@ -251,7 +248,7 @@ object FormMain: TFormMain
     end
     object actRefreshQuotes: TAction
       Category = 'Сервис'
-      Caption = 'Обновить &котировки'
+      Caption = 'Обновить ко&тировки'
       OnExecute = RefreshQuotesExecute
     end
     object actRefreshCoins: TAction

@@ -1,10 +1,9 @@
-unit UITxEdit;
+unit UIBuyForm;
 
 {$mode objfpc}{$H+}{$codepage utf8}
 
-{ Диалог сделки: вкладки Buy / Sell, предзаполнение, Market Price, выбор партий
-  для продажи (FIFO + перетаскивание). Монета выбирается только из загруженных в
-  coinref. Сохраняет через TCoreApp; ошибки модели — в pnlError. }
+{ Независимая форма покупки (spec/3-user-story.md §3.2-3.3, spec/6-ui-forms.md §6.3).
+  Без переключателя типа и без редактора партий. Базовая валюта учёта — usd. }
 
 interface
 
@@ -12,20 +11,17 @@ uses
   Classes, SysUtils, Forms, Controls, Graphics, Dialogs, ExtCtrls,
   tyControls.Button, tyControls.Edit, tyControls.ComboBox,
   tyControls.DateTimePicker, tyControls.Panel, tyControls.TyLabel,
-  tyControls.Controller, tyControls.Types, tyControls.ListBox,
-  tyControls.ScrollBar, tyControls.Segmented, tyControls.CheckBox,
-  CoreTypes, CoreApp, UINumFmt, UIPalette, UILotList;
+  tyControls.StatusBar, tyControls.Controller, tyControls.Types, tyControls.ListBox,
+  tyControls.ScrollBar, tyControls.CheckBox,
+  CoreTypes, CoreApp, UINumFmt, UIPalette;
 
 type
-  TFormTxEdit = class(TForm)
+  TFormBuy = class(TForm)
     pnlButtons: TTyPanel;
     btnOk: TTyButton;
     btnCancel: TTyButton;
-    pnlError: TTyPanel;
+    sbError: TTyStatusBar;
     pnlBody: TTyPanel;
-    rowKind: TTyPanel;
-    lblKind: TTyLabel;
-    segKind: TTySegmented;
     rowPortfolio: TTyPanel;
     lblPortfolio: TTyLabel;
     cboPortfolio: TTyComboBox;
@@ -56,36 +52,25 @@ type
     rowNote: TTyPanel;
     lblNote: TTyLabel;
     edtNote: TTyEdit;
-    pnlLots: TTyPanel;
-    lblLots: TTyLabel;
-    pnlLotList: TTyPanel;
-    lblLotsSum: TTyLabel;
     {$warn 5024 off}
     procedure FormCreate(Sender: TObject);
     procedure FormDestroy(Sender: TObject);
+    procedure FormShow(Sender: TObject);
     procedure btnOkClick(Sender: TObject);
     procedure ComboDropDown(Sender: TObject);
-    procedure segKindChange(Sender: TObject);
-    procedure cboCoinChange(Sender: TObject);
-    procedure cboPortfolioChange(Sender: TObject);
-    procedure dtDateChange(Sender: TObject);
     procedure edtQtyChange(Sender: TObject);
     procedure edtPriceChange(Sender: TObject);
     procedure cboCurChange(Sender: TObject);
     procedure btnMarketClick(Sender: TObject);
-    procedure LotListChanged(Sender: TObject);
   private
     FApp: TCoreApp;
     FPortfolios: TPortfolios;
     FCurrencies: TCurRefs;
-    FBaseCurID: string;
     FDefaultPortfolioID: Int64;
     FEditID: Int64;
-    FEditKind: TOpKind;
     FLoading: Boolean;
-    FLotList: TLotListEditor;
-    FCoinIDs: TStringList;   // параллельно cboCoin.Items: coin_id
-    FCoins: TCoinRefs;       // загруженный справочник coinref (единственный источник выбора)
+    FCoinIDs: TStringList;
+    FCoins: TCoinRefs;
     procedure SelectItem(ACbo: TTyComboBox; const AValue: string);
     function SelectedText(ACbo: TTyComboBox): string;
     function SelectedPortfolioID: Int64;
@@ -93,91 +78,78 @@ type
     function SelectedCoin: string;
     procedure ShowErrors(const AMsg: string; AFocus: TWinControl);
     procedure RefreshTotal;
-    procedure LoadLots(const APicks: TLotPicks; AInitFifo: Boolean);
-    procedure RefreshLots;
-    procedure UpdateLotsSum;
-    procedure SetData(const AOp: TOpRow; const APicks: TLotPicks);
+    procedure SetData(const AOp: TOpRow);
     procedure PrefillRate;
-    function Validate(var AOp: TOpRow; var APicks: TLotPicks): Boolean;
-    function CoinLabel(const C: TCoinRef): string;
+    function Validate(var AOp: TOpRow): Boolean;
     procedure PopulateCoins(const ACoins: TCoinRefs);
     function ResolveCoin(const AText: string; out AID: string): Boolean;
     procedure SetCoinTextByID(const AID: string);
   public
   end;
 
-{ Показывает диалог. AOp — данные правки (для новой — Kind и поля по умолчанию).
-  APicks — списания (для правки продажи). Сохраняет сам; True — форма перечитывает. }
-function EditTransaction(AOwner: TComponent; AApp: TCoreApp; var AOp: TOpRow;
-  const APicks: TLotPicks; const ADefaultPortfolioID: Int64;
-  const ABaseCurID: string): Boolean;
+function EditBuy(AOwner: TComponent; AApp: TCoreApp; var AOp: TOpRow;
+  const ADefaultPortfolioID: Int64): Boolean;
 
 implementation
 
-const
-  KindName: array [TOpKind] of string = ('Покупка', 'Продажа');
-
 resourcestring
-  rsCheckPrefix   = 'Проверьте: %s';
+  rsCheckPrefix    = 'Проверьте: %s';
   rsNeedCoinAndCur = 'Укажите монету и валюту';
-  rsNoQuoteFor    = 'Нет котировки для %s/%s';
-  rsLotsSumFmt    = 'К списанию: %s из %s';
-  rsErrType       = 'тип';
-  rsErrDate       = 'дата';
-  rsErrTime       = 'время';
-  rsErrPortfolio  = 'портфель';
-  rsErrCoin       = 'монета';
-  rsErrQty        = 'количество';
-  rsErrPrice      = 'цена';
-  rsErrCur        = 'валюта';
-  rsErrRate       = 'курс';
-  rsErrFee        = 'комиссия';
-  rsErrLotsSum    = 'сумма списаний ≠ количеству';
+  rsNoQuoteFor     = 'Нет котировки для %s/%s';
+  rsErrDate        = 'дата';
+  rsErrTime        = 'время';
+  rsErrPortfolio   = 'портфель';
+  rsErrCoin        = 'монета';
+  rsErrQty         = 'количество';
+  rsErrPrice       = 'цена';
+  rsErrCur         = 'валюта';
+  rsErrRate        = 'курс';
+  rsErrBaseRate    = 'курс для базовой валюты usd';
+  rsErrFee         = 'комиссия';
 
 {$R *.lfm}
 
-function EditTransaction(AOwner: TComponent; AApp: TCoreApp; var AOp: TOpRow;
-  const APicks: TLotPicks; const ADefaultPortfolioID: Int64;
-  const ABaseCurID: string): Boolean;
+function EditBuy(AOwner: TComponent; AApp: TCoreApp; var AOp: TOpRow;
+  const ADefaultPortfolioID: Int64): Boolean;
 var
-  Dlg: TFormTxEdit;
+  Dlg: TFormBuy;
 begin
-  Dlg := TFormTxEdit.Create(AOwner);
+  Dlg := TFormBuy.Create(AOwner);
   try
     Dlg.FApp := AApp;
-    Dlg.FBaseCurID := ABaseCurID;
     Dlg.FDefaultPortfolioID := ADefaultPortfolioID;
     Dlg.FPortfolios := AApp.ListPortfolios;
     Dlg.FCurrencies := AApp.ListCurrencies;
-    Dlg.SetData(AOp, APicks);
+    Dlg.SetData(AOp);
     Result := Dlg.ShowModal = mrOk;
   finally
     Dlg.Free;
   end;
 end;
 
-{ TFormTxEdit }
+{ TFormBuy }
 
-procedure TFormTxEdit.FormCreate(Sender: TObject);
+procedure TFormBuy.FormCreate(Sender: TObject);
 begin
   Color := TyColorToLCL(TyDefaultController.Model.ResolveColorToken(
     '--surface', TyRGB(255, 255, 255)));
-  pnlError.Font.Color := clDataNegative;
+  sbError.Font.Color := clDataNegative;
+  sbError.SimpleText := '';
   FCoinIDs := TStringList.Create;
-  FLoading := True;
-  FLotList := TLotListEditor.Create(Self);
-  FLotList.Parent := pnlLotList;
-  FLotList.Align := alClient;
-  FLotList.OnChanged := @LotListChanged;
   FLoading := False;
 end;
 
-procedure TFormTxEdit.FormDestroy(Sender: TObject);
+procedure TFormBuy.FormDestroy(Sender: TObject);
 begin
   FCoinIDs.Free;
 end;
 
-procedure TFormTxEdit.SelectItem(ACbo: TTyComboBox; const AValue: string);
+procedure TFormBuy.FormShow(Sender: TObject);
+begin
+  ActiveControl := cboPortfolio;
+end;
+
+procedure TFormBuy.SelectItem(ACbo: TTyComboBox; const AValue: string);
 var
   I: Integer;
 begin
@@ -187,7 +159,7 @@ begin
   ACbo.ItemIndex := I;
 end;
 
-function TFormTxEdit.SelectedText(ACbo: TTyComboBox): string;
+function TFormBuy.SelectedText(ACbo: TTyComboBox): string;
 begin
   if (ACbo.ItemIndex >= 0) and (ACbo.ItemIndex < ACbo.Items.Count) then
     Result := ACbo.Items[ACbo.ItemIndex]
@@ -195,7 +167,7 @@ begin
     Result := '';
 end;
 
-function TFormTxEdit.SelectedPortfolioID: Int64;
+function TFormBuy.SelectedPortfolioID: Int64;
 var
   I: Integer;
 begin
@@ -206,12 +178,12 @@ begin
     Result := 0;
 end;
 
-function TFormTxEdit.SelectedCur: string;
+function TFormBuy.SelectedCur: string;
 begin
   Result := SelectedText(cboCur);
 end;
 
-function TFormTxEdit.SelectedCoin: string;
+function TFormBuy.SelectedCoin: string;
 var
   I: Integer;
   S: string;
@@ -227,27 +199,24 @@ begin
   end;
 end;
 
-function TFormTxEdit.CoinLabel(const C: TCoinRef): string;
-begin
-  Result := C.Name;
-  if C.Symbol <> '' then
-    Result := Result + ' (' + UpperCase(C.Symbol) + ')';
-end;
-
-procedure TFormTxEdit.PopulateCoins(const ACoins: TCoinRefs);
+procedure TFormBuy.PopulateCoins(const ACoins: TCoinRefs);
 var
   I: Integer;
+  L: string;
 begin
   cboCoin.Items.Clear;
   FCoinIDs.Clear;
   for I := 0 to High(ACoins) do
   begin
-    cboCoin.Items.Add(CoinLabel(ACoins[I]));
+    L := ACoins[I].Name;
+    if ACoins[I].Symbol <> '' then
+      L := L + ' (' + UpperCase(ACoins[I].Symbol) + ')';
+    cboCoin.Items.Add(L);
     FCoinIDs.Add(ACoins[I].ID);
   end;
 end;
 
-function TFormTxEdit.ResolveCoin(const AText: string; out AID: string): Boolean;
+function TFormBuy.ResolveCoin(const AText: string; out AID: string): Boolean;
 var
   I, SymHits: Integer;
   L, SymHit: string;
@@ -256,21 +225,18 @@ begin
   L := LowerCase(Trim(AText));
   if L = '' then
     Exit;
-  { 1) точный coin_id }
   for I := 0 to High(FCoins) do
     if LowerCase(FCoins[I].ID) = L then
     begin
       AID := FCoins[I].ID;
       Exit(True);
     end;
-  { 2) точное имя }
   for I := 0 to High(FCoins) do
     if LowerCase(FCoins[I].Name) = L then
     begin
       AID := FCoins[I].ID;
       Exit(True);
     end;
-  { 3) точный символ, только если он однозначен }
   SymHits := 0;
   for I := 0 to High(FCoins) do
     if LowerCase(FCoins[I].Symbol) = L then
@@ -285,7 +251,7 @@ begin
   end;
 end;
 
-procedure TFormTxEdit.SetCoinTextByID(const AID: string);
+procedure TFormBuy.SetCoinTextByID(const AID: string);
 var
   I: Integer;
 begin
@@ -293,28 +259,31 @@ begin
   if I >= 0 then
     cboCoin.ItemIndex := I
   else
+  begin
+    cboCoin.ItemIndex := -1;
     cboCoin.Text := AID;
+  end;
 end;
 
-procedure TFormTxEdit.ShowErrors(const AMsg: string; AFocus: TWinControl);
+procedure TFormBuy.ShowErrors(const AMsg: string; AFocus: TWinControl);
 begin
-  pnlError.Caption := AMsg;
-  pnlError.Visible := True;
+  sbError.SimpleText := AMsg;
   if AFocus <> nil then
     AFocus.SetFocus;
 end;
 
-procedure TFormTxEdit.RefreshTotal;
+procedure TFormBuy.RefreshTotal;
 var
   Qty, Price: Int64;
 begin
-  if ParseScaled(edtQty.Text, 8, Qty) and ParseScaled(edtPrice.Text, 8, Price) then
+  if ParseScaled(edtQty.Text, 8, Qty) and (Qty > 0)
+    and ParseScaled(edtPrice.Text, 8, Price) and (Price >= 0) then
     lblTotalValue.Caption := FmtMoney((Qty / ScaleQty) * (Price / ScalePrice))
   else
     lblTotalValue.Caption := '—';
 end;
 
-procedure TFormTxEdit.PrefillRate;
+procedure TFormBuy.PrefillRate;
 var
   Cur: string;
   Rate: Int64;
@@ -322,13 +291,15 @@ begin
   Cur := SelectedCur;
   if Cur = '' then
     Exit;
-  if FApp.GetFxRate(Cur, FBaseCurID, Rate) then
+  if Cur = DefaultBaseCur then
+    edtRate.Text := FmtRate(OneRate)
+  else if FApp.GetFxRate(Cur, DefaultBaseCur, Rate) then
     edtRate.Text := FmtRate(Rate)
   else
     edtRate.Text := '';
 end;
 
-procedure TFormTxEdit.SetData(const AOp: TOpRow; const APicks: TLotPicks);
+procedure TFormBuy.SetData(const AOp: TOpRow);
 var
   I: Integer;
   Portfolio: string;
@@ -338,11 +309,6 @@ var
 begin
   FLoading := True;
   try
-    segKind.Items.Clear;
-    segKind.Items.Add(KindName[okBuy]);
-    segKind.Items.Add(KindName[okSell]);
-    segKind.ItemIndex := Ord(AOp.Kind);
-    FEditKind := AOp.Kind;
     FEditID := AOp.ID;
 
     cboPortfolio.Items.Clear;
@@ -397,66 +363,19 @@ begin
       cboCur.Items.Add(FCurrencies[I].ID);
     Cur := AOp.CurID;
     if Cur = '' then
-      Cur := FBaseCurID;
+      Cur := DefaultBaseCur;
     SelectItem(cboCur, Cur);
     edtRate.Text := FmtRate(AOp.Rate);
     edtFee.Text := FmtFee(AOp.Fee);
     edtNote.Text := AOp.Note;
 
     RefreshTotal;
-    LoadLots(APicks, FEditID = 0);
-    UpdateLotsSum;
   finally
     FLoading := False;
   end;
 end;
 
-procedure TFormTxEdit.LoadLots(const APicks: TLotPicks; AInitFifo: Boolean);
-var
-  Lots: TLotOptions;
-  Qty: Int64;
-  DateS: string;
-begin
-  pnlLots.Visible := segKind.ItemIndex = Ord(okSell);
-  if not pnlLots.Visible then
-    Exit;
-
-  if not dtDate.DateIsNull then
-    DateS := FormatDateTime('yyyy-mm-dd hh:nn',
-      Trunc(dtDate.DateTime) + Frac(dtTime.DateTime))
-  else
-    DateS := '9999-12-31 23:59';
-
-  Lots := FApp.GetLotOptions(SelectedPortfolioID, SelectedCoin, FBaseCurID,
-    DateS, FEditID);
-  FLotList.Load(Lots, APicks);
-  if AInitFifo and ParseScaled(edtQty.Text, 8, Qty) and (Qty > 0) then
-    FLotList.InitFifo(Qty);
-  UpdateLotsSum;
-end;
-
-procedure TFormTxEdit.RefreshLots;
-begin
-  if FLoading then
-    Exit;
-  LoadLots(nil, True);
-end;
-
-procedure TFormTxEdit.UpdateLotsSum;
-var
-  Qty: Int64;
-begin
-  if not ParseScaled(edtQty.Text, 8, Qty) then
-    Qty := 0;
-  lblLotsSum.Caption := Format(rsLotsSumFmt,
-    [FmtQty(FLotList.TotalDeduct), FmtQty(Qty)]);
-  if FLotList.TotalDeduct = Qty then
-    lblLotsSum.Font.Color := clDataPositive
-  else
-    lblLotsSum.Font.Color := clDataNegative;
-end;
-
-procedure TFormTxEdit.ComboDropDown(Sender: TObject);
+procedure TFormBuy.ComboDropDown(Sender: TObject);
 var
   List: TTyListBox;
   I: Integer;
@@ -474,65 +393,28 @@ begin
   List.Realign;
 end;
 
-procedure TFormTxEdit.segKindChange(Sender: TObject);
-begin
-  if FLoading then
-    Exit;
-  RefreshLots;
-  UpdateLotsSum;
-end;
-
-procedure TFormTxEdit.cboCoinChange(Sender: TObject);
-begin
-  if FLoading then
-    Exit;
-  RefreshLots;
-end;
-
-procedure TFormTxEdit.cboPortfolioChange(Sender: TObject);
-begin
-  if FLoading then
-    Exit;
-  RefreshLots;
-end;
-
-procedure TFormTxEdit.dtDateChange(Sender: TObject);
-begin
-  if FLoading then
-    Exit;
-  RefreshLots;
-end;
-
-procedure TFormTxEdit.edtQtyChange(Sender: TObject);
-var
-  Qty: Int64;
-begin
-  if FLoading then
-    Exit;
-  RefreshTotal;
-  if segKind.ItemIndex = Ord(okSell) then
-  begin
-    if ParseScaled(edtQty.Text, 8, Qty) and (Qty > 0) then
-      FLotList.InitFifo(Qty);
-    UpdateLotsSum;
-  end;
-end;
-
-procedure TFormTxEdit.edtPriceChange(Sender: TObject);
+procedure TFormBuy.edtQtyChange(Sender: TObject);
 begin
   if FLoading then
     Exit;
   RefreshTotal;
 end;
 
-procedure TFormTxEdit.cboCurChange(Sender: TObject);
+procedure TFormBuy.edtPriceChange(Sender: TObject);
+begin
+  if FLoading then
+    Exit;
+  RefreshTotal;
+end;
+
+procedure TFormBuy.cboCurChange(Sender: TObject);
 begin
   if FLoading then
     Exit;
   PrefillRate;
 end;
 
-procedure TFormTxEdit.btnMarketClick(Sender: TObject);
+procedure TFormBuy.btnMarketClick(Sender: TObject);
 var
   Coin, Cur: string;
   Price: Int64;
@@ -547,20 +429,14 @@ begin
   if FApp.GetQuote(Coin, Cur, Price) then
   begin
     edtPrice.Text := FmtPrice(Price);
+    sbError.SimpleText := '';
     RefreshTotal;
   end
   else
-    ShowErrors(Format(rsNoQuoteFor, [Coin, Cur]), btnMarket);
+    ShowErrors(Format(rsNoQuoteFor, [Coin, Cur]), edtPrice);
 end;
 
-procedure TFormTxEdit.LotListChanged(Sender: TObject);
-begin
-  if FLoading then
-    Exit;
-  UpdateLotsSum;
-end;
-
-function TFormTxEdit.Validate(var AOp: TOpRow; var APicks: TLotPicks): Boolean;
+function TFormBuy.Validate(var AOp: TOpRow): Boolean;
 var
   Errs: TStringList;
   FirstBad: TWinControl;
@@ -580,13 +456,13 @@ begin
   FirstBad := nil;
   try
     AOp := Default(TOpRow);
-    AOp.Kind := TOpKind(segKind.ItemIndex);
+    AOp.Kind := okBuy;
     AOp.ID := FEditID;
-    if AOp.Kind <> FEditKind then
-      AOp.ID := 0;
 
-    if (segKind.ItemIndex < 0) or (segKind.ItemIndex > Ord(High(TOpKind))) then
-      Fail(rsErrType, segKind);
+    if SelectedPortfolioID = 0 then
+      Fail(rsErrPortfolio, cboPortfolio)
+    else
+      AOp.PortfolioID := SelectedPortfolioID;
 
     if dtDate.DateIsNull then
       Fail(rsErrDate, dtDate);
@@ -595,11 +471,6 @@ begin
     if (not dtDate.DateIsNull) and (not dtTime.DateIsNull) then
       AOp.OccurredOn := FormatDateTime('yyyy-mm-dd hh:nn',
         Trunc(dtDate.DateTime) + Frac(dtTime.DateTime));
-
-    if SelectedPortfolioID = 0 then
-      Fail(rsErrPortfolio, cboPortfolio)
-    else
-      AOp.PortfolioID := SelectedPortfolioID;
 
     if SelectedCoin = '' then
       Fail(rsErrCoin, cboCoin)
@@ -624,6 +495,8 @@ begin
 
     if not ParseScaled(edtRate.Text, 8, Rate) or (Rate <= 0) then
       Fail(rsErrRate, edtRate)
+    else if (S = DefaultBaseCur) and (Rate <> OneRate) then
+      Fail(rsErrBaseRate, edtRate)
     else
       AOp.Rate := Rate;
 
@@ -632,22 +505,13 @@ begin
     else
       AOp.Fee := Fee;
 
-    AOp.BaseCurID := FBaseCurID;
+    AOp.BaseCurID := DefaultBaseCur;
     AOp.Note := edtNote.Text;
-    AOp.Amount := (AOp.Qty / ScaleQty) * (AOp.Price / ScalePrice);
-
-    if AOp.Kind = okSell then
-    begin
-      APicks := FLotList.Picks;
-      if FLotList.TotalDeduct <> AOp.Qty then
-        Fail(rsErrLotsSum, FLotList);
-    end
-    else
-      APicks := nil;
+    AOp.Amount := 0;
 
     Result := Errs.Count = 0;
     if Result then
-      pnlError.Visible := False
+      sbError.SimpleText := ''
     else
     begin
       Msg := '';
@@ -664,59 +528,36 @@ begin
   end;
 end;
 
-procedure TFormTxEdit.btnOkClick(Sender: TObject);
+procedure TFormBuy.btnOkClick(Sender: TObject);
 var
   Op: TOpRow;
-  Picks: TLotPicks;
   P: TPurchase;
-  S: TSale;
   AID: Int64;
 begin
-  if not Validate(Op, Picks) then
+  if not Validate(Op) then
   begin
     ModalResult := mrNone;
     Exit;
   end;
   try
-    if Op.Kind = okBuy then
-    begin
-      P := Default(TPurchase);
-      P.ID := Op.ID;
-      P.PortfolioID := Op.PortfolioID;
-      P.CoinID := Op.CoinID;
-      P.OccurredOn := Op.OccurredOn;
-      P.CurID := Op.CurID;
-      P.BaseCurID := Op.BaseCurID;
-      P.Rate := Op.Rate;
-      P.Qty := Op.Qty;
-      P.Price := Op.Price;
-      P.Fee := Op.Fee;
-      P.Note := Op.Note;
-      FApp.EnsureCoin(P.CoinID);
-      FApp.SaveBuy(P, AID);
-    end
-    else
-    begin
-      S := Default(TSale);
-      S.ID := Op.ID;
-      S.PortfolioID := Op.PortfolioID;
-      S.CoinID := Op.CoinID;
-      S.OccurredOn := Op.OccurredOn;
-      S.CurID := Op.CurID;
-      S.BaseCurID := Op.BaseCurID;
-      S.Rate := Op.Rate;
-      S.Qty := Op.Qty;
-      S.Price := Op.Price;
-      S.Fee := Op.Fee;
-      S.Note := Op.Note;
-      FApp.EnsureCoin(S.CoinID);
-      FApp.SaveSell(S, Picks, AID);
-    end;
+    P := Default(TPurchase);
+    P.ID := Op.ID;
+    P.PortfolioID := Op.PortfolioID;
+    P.CoinID := Op.CoinID;
+    P.OccurredOn := Op.OccurredOn;
+    P.CurID := Op.CurID;
+    P.BaseCurID := Op.BaseCurID;
+    P.Rate := Op.Rate;
+    P.Qty := Op.Qty;
+    P.Price := Op.Price;
+    P.Fee := Op.Fee;
+    P.Note := Op.Note;
+    FApp.SaveBuy(P, AID);
     ModalResult := mrOk;
   except
     on E: EAppError do
     begin
-      ShowErrors(E.Message, btnOk);
+      ShowErrors(E.Message, nil);
       ModalResult := mrNone;
     end;
   end;
@@ -724,5 +565,5 @@ end;
 
 initialization
   RegisterClasses([TTyButton, TTyEdit, TTyComboBox, TTyDateTimePicker,
-    TTyPanel, TTyLabel, TTySegmented, TTyCheckBox]);
+    TTyPanel, TTyLabel, TTyCheckBox, TTyStatusBar]);
 end.

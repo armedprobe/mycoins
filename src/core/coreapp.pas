@@ -8,7 +8,7 @@ unit CoreApp;
 interface
 
 uses
-  Classes, SysUtils, CoreTypes, CoreStore, CoreCalc;
+  Classes, SysUtils, DateUtils, CoreTypes, CoreStore, CoreCalc;
 
 type
   TCoreApp = class
@@ -18,6 +18,7 @@ type
     function FilterSales(APortfolioID: Int64; const ASrc: TSales): TSales;
     procedure ValidatePurchase(const P: TPurchase; AIsEdit: Boolean);
     procedure ValidateSale(const S: TSale; const APicks: TLotPicks);
+    procedure ValidateRefs(const ACoinID, ACurID, ABaseCurID: string; APortfolioID: Int64);
     function ParseInt64(const S: string; ADefault: Int64): Int64;
     function ParseDouble(const S: string; ADefault: Double): Double;
   public
@@ -38,10 +39,14 @@ type
     { Настройки }
     function GetVsCurrency: string;
     procedure SetVsCurrency(const ACurID: string);
+    function GetCalcCurrency: string;
+    procedure SetCalcCurrency(const ACurID: string);
     function GetPortfolioID: Int64;   // 0 = «Все»
     procedure SetPortfolioID(AID: Int64);
     function GetSmallBalanceThreshold: Double;
     procedure SetSmallBalanceThreshold(AValue: Double);
+    function GetHideSmallBalances: Boolean;
+    procedure SetHideSmallBalances(AValue: Boolean);
 
     { Операции }
     procedure SaveBuy(const P: TPurchase; out AID: Int64);
@@ -59,7 +64,7 @@ type
     procedure SetQuote(const ACoinID, ACurID: string; APrice: Int64);
     function GetFxRate(const ACurID, ABaseCurID: string; out ARate: Int64): Boolean;
     procedure SetFxRate(const ACurID, ABaseCurID: string; ARate: Int64);
-    procedure EnsureCoin(const ACoinID: string);
+    function GetLastFxFetchedAt: string;
     procedure ImportCoins(const ACoins: TCoinRefs);
   end;
 
@@ -70,7 +75,6 @@ resourcestring
   rsPriceNotNegative = 'Цена не может быть отрицательной';
   rsRateMustBePositive = 'Курс должен быть больше нуля';
   rsFeeNotNegative = 'Комиссия не может быть отрицательной';
-  rsDateRequired = 'Не указана дата операции';
   rsLotUsedEdit = 'Партия участвует в списании — правка невозможна';
   rsSaleQtyMustBePositive = 'Количество продажи должно быть больше нуля';
   rsNoLotsSelected = 'Не выбраны партии для списания';
@@ -83,8 +87,63 @@ resourcestring
   rsDeductExceeds = 'Списание превышает остаток партии';
   rsDeductSumMismatch = 'Сумма списаний не равна количеству продажи';
   rsLotUsedDelete = 'Партия участвует в списании — удаление невозможно';
+  rsCoinNotInRef = 'Монеты нет в справочнике';
+  rsCurUnknown = 'Неизвестная валюта';
+  rsPortfolioNotFound = 'Портфель не найден';
+  rsBaseCurFixed = 'Базовая валюта учёта фиксирована как usd';
+  rsBaseCurRateOne = 'Для базовой валюты курс равен 1';
+  rsCalcCurUnknown = 'Валюта расчёта должна быть usd или byn';
+  rsSalePriceNotNegative = 'Цена продажи не может быть отрицательной';
+  rsSaleFeeNotNegative = 'Комиссия продажи не может быть отрицательной';
+  rsSaleRateMustBePositive = 'Курс продажи должен быть больше нуля';
+  rsSaleDateRequired = 'Не указана дата продажи';
+  rsDeductDuplicate = 'Партия указана в списании дважды';
+  rsBadDateTime = 'Неверная дата и время операции';
 
 { TCoreApp }
+
+function IsDigits(const S: string): Boolean;
+var
+  I: Integer;
+begin
+  if S = '' then
+    Exit(False);
+  for I := 1 to Length(S) do
+    if not (S[I] in ['0'..'9']) then
+      Exit(False);
+  Result := True;
+end;
+
+function ValidOccurredOn(const S: string): Boolean;
+var
+  Y, M, D, H, Mi: Integer;
+  DT: TDateTime;
+begin
+  Result := False;
+  if (Length(S) <> 16) or (S[5] <> '-') or (S[8] <> '-')
+    or (S[11] <> ' ') or (S[14] <> ':') then
+    Exit;
+  if not (IsDigits(Copy(S, 1, 4)) and IsDigits(Copy(S, 6, 2))
+    and IsDigits(Copy(S, 9, 2)) and IsDigits(Copy(S, 12, 2))
+    and IsDigits(Copy(S, 15, 2))) then
+    Exit;
+  Y := StrToInt(Copy(S, 1, 4));
+  M := StrToInt(Copy(S, 6, 2));
+  D := StrToInt(Copy(S, 9, 2));
+  H := StrToInt(Copy(S, 12, 2));
+  Mi := StrToInt(Copy(S, 15, 2));
+  if not TryEncodeDate(Y, M, D, DT) then
+    Exit;
+  if not TryEncodeTime(H, Mi, 0, 0, DT) then
+    Exit;
+  Result := True;
+end;
+
+function UtcNowIso: string;
+begin
+  Result := FormatDateTime('yyyy-mm-dd"T"hh:nn:ss"Z"',
+    LocalTimeToUniversal(Now));
+end;
 
 function TCoreApp.ParseInt64(const S: string; ADefault: Int64): Int64;
 begin
@@ -151,12 +210,38 @@ end;
 
 function TCoreApp.GetVsCurrency: string;
 begin
-  Result := FStore.GetSetting(SettingVsCurrency, DefaultVsCurrency);
+  Result := FStore.GetSetting(SettingVsCurrency, DefaultBaseCur);
 end;
 
 procedure TCoreApp.SetVsCurrency(const ACurID: string);
 begin
-  FStore.SetSetting(SettingVsCurrency, ACurID);
+  if ACurID <> DefaultBaseCur then
+    raise EAppError.Create(rsBaseCurFixed);
+  FStore.SetSetting(SettingVsCurrency, DefaultBaseCur);
+end;
+
+function IsCalcCurrency(const ACurID: string): Boolean;
+var
+  I: Integer;
+begin
+  for I := 0 to High(CalcCurrencies) do
+    if CalcCurrencies[I] = ACurID then
+      Exit(True);
+  Result := False;
+end;
+
+function TCoreApp.GetCalcCurrency: string;
+begin
+  Result := FStore.GetSetting(SettingCalcCur, DefaultCalcCur);
+  if not IsCalcCurrency(Result) then
+    Result := DefaultCalcCur;
+end;
+
+procedure TCoreApp.SetCalcCurrency(const ACurID: string);
+begin
+  if not IsCalcCurrency(ACurID) then
+    raise EAppError.Create(rsCalcCurUnknown);
+  FStore.SetSetting(SettingCalcCur, ACurID);
 end;
 
 function TCoreApp.GetPortfolioID: Int64;
@@ -178,6 +263,16 @@ end;
 procedure TCoreApp.SetSmallBalanceThreshold(AValue: Double);
 begin
   FStore.SetSetting(SettingSmallBalance, FloatToStr(AValue));
+end;
+
+function TCoreApp.GetHideSmallBalances: Boolean;
+begin
+  Result := FStore.GetSetting(SettingHideSmallBalances, DefaultHideSmallBalances) = '1';
+end;
+
+procedure TCoreApp.SetHideSmallBalances(AValue: Boolean);
+begin
+  FStore.SetSetting(SettingHideSmallBalances, BoolToStr(AValue, '1', '0'));
 end;
 
 { Фильтры по портфелю }
@@ -242,20 +337,54 @@ end;
 
 { Валидация }
 
+procedure TCoreApp.ValidateRefs(const ACoinID, ACurID, ABaseCurID: string;
+  APortfolioID: Int64);
+var
+  C: TCoinRef;
+  Port: TPortfolio;
+  Curs: TCurRefs;
+  CurFound, BaseFound: Boolean;
+  I: Integer;
+begin
+  if not FStore.GetPortfolio(APortfolioID, Port) then
+    raise EAppError.Create(rsPortfolioNotFound);
+  if not FStore.FindCoin(ACoinID, C) then
+    raise EAppError.Create(rsCoinNotInRef);
+  Curs := FStore.ListCurrencies;
+  CurFound := False;
+  BaseFound := False;
+  for I := 0 to High(Curs) do
+  begin
+    if Curs[I].ID = ACurID then
+      CurFound := True;
+    if Curs[I].ID = ABaseCurID then
+      BaseFound := True;
+  end;
+  if not CurFound then
+    raise EAppError.Create(rsCurUnknown);
+  if not BaseFound then
+    raise EAppError.Create(rsCurUnknown);
+  if ABaseCurID <> DefaultBaseCur then
+    raise EAppError.Create(rsBaseCurFixed);
+end;
+
 procedure TCoreApp.ValidatePurchase(const P: TPurchase; AIsEdit: Boolean);
 var
   Used: Int64;
 begin
+  ValidateRefs(P.CoinID, P.CurID, P.BaseCurID, P.PortfolioID);
+  if not ValidOccurredOn(P.OccurredOn) then
+    raise EAppError.Create(rsBadDateTime);
   if P.Qty <= 0 then
     raise EAppError.Create(rsQtyMustBePositive);
   if P.Price < 0 then
     raise EAppError.Create(rsPriceNotNegative);
   if P.Rate <= 0 then
     raise EAppError.Create(rsRateMustBePositive);
+  if (P.CurID = P.BaseCurID) and (P.Rate <> OneRate) then
+    raise EAppError.Create(rsBaseCurRateOne);
   if P.Fee < 0 then
     raise EAppError.Create(rsFeeNotNegative);
-  if Trim(P.OccurredOn) = '' then
-    raise EAppError.Create(rsDateRequired);
   if AIsEdit then
   begin
     Used := FStore.PurchaseUsedQty(P.ID, -1);
@@ -269,19 +398,37 @@ var
   I: Integer;
   P: TPurchase;
   SumQty, Used: Int64;
+  Seen: array of Int64;
+  J: Integer;
 begin
+  ValidateRefs(S.CoinID, S.CurID, S.BaseCurID, S.PortfolioID);
+  if not ValidOccurredOn(S.OccurredOn) then
+    raise EAppError.Create(rsSaleDateRequired);
   if S.Qty <= 0 then
     raise EAppError.Create(rsSaleQtyMustBePositive);
-  if Trim(S.OccurredOn) = '' then
-    raise EAppError.Create(rsDateRequired);
+  if S.Price < 0 then
+    raise EAppError.Create(rsSalePriceNotNegative);
+  if S.Rate <= 0 then
+    raise EAppError.Create(rsSaleRateMustBePositive);
+  if (S.CurID = S.BaseCurID) and (S.Rate <> OneRate) then
+    raise EAppError.Create(rsBaseCurRateOne);
+  if S.Fee < 0 then
+    raise EAppError.Create(rsSaleFeeNotNegative);
   if Length(APicks) = 0 then
     raise EAppError.Create(rsNoLotsSelected);
 
   SumQty := 0;
+  Seen := nil;
   for I := 0 to High(APicks) do
   begin
     if APicks[I].Qty <= 0 then
       raise EAppError.Create(rsDeductMustBePositive);
+    for J := 0 to High(Seen) do
+      if Seen[J] = APicks[I].PurchaseID then
+        raise EAppError.Create(rsDeductDuplicate);
+    SetLength(Seen, Length(Seen) + 1);
+    Seen[High(Seen)] := APicks[I].PurchaseID;
+
     Inc(SumQty, APicks[I].Qty);
     if not FStore.GetPurchase(APicks[I].PurchaseID, P) then
       raise EAppError.CreateFmt(rsLotNotFound, [APicks[I].PurchaseID]);
@@ -323,8 +470,6 @@ procedure TCoreApp.SaveSell(const S: TSale; const APicks: TLotPicks; out AID: In
 var
   Usages: TLotUsages;
   I: Integer;
-  Dummy: TSale;
-  IsEdit: Boolean;
 begin
   ValidateSale(S, APicks);
   SetLength(Usages, Length(APicks));
@@ -334,21 +479,7 @@ begin
     Usages[I].PurchaseID := APicks[I].PurchaseID;
     Usages[I].Qty := APicks[I].Qty;
   end;
-
-  IsEdit := (S.ID <> 0) and FStore.GetSale(S.ID, Dummy);
-  if IsEdit then
-  begin
-    FStore.UpdateSale(S);
-    FStore.ReplaceUsages(S.ID, Usages);
-    AID := S.ID;
-  end
-  else
-  begin
-    AID := FStore.InsertSale(S);
-    for I := 0 to High(Usages) do
-      Usages[I].SaleID := AID;
-    FStore.ReplaceUsages(AID, Usages);
-  end;
+  AID := FStore.SaveSale(S, Usages);
 end;
 
 procedure TCoreApp.DeleteOp(AKind: TOpKind; AID: Int64);
@@ -394,19 +525,21 @@ function TCoreApp.GetLotOptions(const APortfolioID: Int64; const ACoinID, ABaseC
   AOnOrBefore: string; AExcludeSaleID: Int64): TLotOptions;
 var
   Purchases: TPurchases;
-  I: Integer;
+  I, J: Integer;
   P: TPurchase;
   Avail: Int64;
-  Opt: TLotOption;
+  Opt, Tmp: TLotOption;
 begin
   Result := nil;
+  if APortfolioID = 0 then
+    Exit;
   Purchases := FStore.ListPurchases;
   for I := 0 to High(Purchases) do
   begin
     P := Purchases[I];
     if (P.CoinID <> ACoinID) or (P.BaseCurID <> ABaseCurID) then
       Continue;
-    if (APortfolioID <> 0) and (P.PortfolioID <> APortfolioID) then
+    if P.PortfolioID <> APortfolioID then
       Continue;
     if P.OccurredOn > AOnOrBefore then
       Continue;
@@ -420,6 +553,20 @@ begin
     Opt.AvailableQty := Avail;
     SetLength(Result, Length(Result) + 1);
     Result[High(Result)] := Opt;
+  end;
+  { FIFO — только начальный порядок предложения распределения. }
+  for I := 1 to High(Result) do
+  begin
+    Tmp := Result[I];
+    J := I - 1;
+    while (J >= 0) and ((Result[J].OccurredOn > Tmp.OccurredOn)
+      or ((Result[J].OccurredOn = Tmp.OccurredOn)
+      and (Result[J].PurchaseID > Tmp.PurchaseID))) do
+    begin
+      Result[J + 1] := Result[J];
+      Dec(J);
+    end;
+    Result[J + 1] := Tmp;
   end;
 end;
 
@@ -441,7 +588,7 @@ begin
   Q.CoinID := ACoinID;
   Q.CurID := ACurID;
   Q.Price := APrice;
-  Q.FetchedAt := FormatDateTime('yyyy-mm-dd"T"hh:nn:ss', Now);
+  Q.FetchedAt := UtcNowIso;
   FStore.SaveQuote(Q);
 end;
 
@@ -466,21 +613,13 @@ begin
   R.CurID := ACurID;
   R.BaseCurID := ABaseCurID;
   R.Rate := ARate;
-  R.FetchedAt := FormatDateTime('yyyy-mm-dd"T"hh:nn:ss', Now);
+  R.FetchedAt := UtcNowIso;
   FStore.SaveFxRate(R);
 end;
 
-procedure TCoreApp.EnsureCoin(const ACoinID: string);
-var
-  C: TCoinRef;
+function TCoreApp.GetLastFxFetchedAt: string;
 begin
-  if FStore.FindCoin(ACoinID, C) then
-    Exit;
-  C.ID := ACoinID;
-  C.Symbol := '';
-  C.Name := ACoinID;
-  C.IconURL := '';
-  FStore.UpsertCoin(C);
+  Result := FStore.GetLastFxFetchedAt;
 end;
 
 procedure TCoreApp.ImportCoins(const ACoins: TCoinRefs);

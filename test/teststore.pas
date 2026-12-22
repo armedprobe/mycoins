@@ -12,11 +12,15 @@ type
   private
     FApp: TCoreApp;
     FDbPath: string;
+    procedure ImportBitcoin;
   protected
     procedure SetUp; override;
     procedure TearDown; override;
   published
     procedure TestDefaults;
+    procedure TestCalcCurrencySetting;
+    procedure TestHideSmallBalancesSetting;
+    procedure TestPurchaseValidation;
     procedure TestBuySellRoundtrip;
     procedure TestSaleValidation;
     procedure TestDeleteUsedPurchase;
@@ -24,6 +28,18 @@ type
   end;
 
 implementation
+
+procedure TTestStore.ImportBitcoin;
+var
+  Coins: TCoinRefs;
+begin
+  SetLength(Coins, 1);
+  Coins[0].ID := 'bitcoin';
+  Coins[0].Symbol := 'btc';
+  Coins[0].Name := 'Bitcoin';
+  Coins[0].IconURL := '';
+  FApp.ImportCoins(Coins);
+end;
 
 procedure TTestStore.SetUp;
 begin
@@ -43,9 +59,74 @@ end;
 procedure TTestStore.TestDefaults;
 begin
   AssertEquals('vs_currency по умолчанию', 'usd', FApp.GetVsCurrency);
+  AssertEquals('calc_cur_id по умолчанию', 'usd', FApp.GetCalcCurrency);
   AssertEquals('порог по умолчанию', 0.1, FApp.GetSmallBalanceThreshold, 1e-9);
+  AssertFalse('признак малых остатков выключен по умолчанию', FApp.GetHideSmallBalances);
   AssertTrue('портфель «Основной» создан', FApp.DefaultPortfolioID > 0);
   AssertTrue('валюты заполнены', Length(FApp.ListCurrencies) >= 2);
+end;
+
+procedure TTestStore.TestCalcCurrencySetting;
+var
+  Last: string;
+begin
+  FApp.SetCalcCurrency('byn');
+  AssertEquals('валюта расчёта сохранена', 'byn', FApp.GetCalcCurrency);
+  FApp.SetFxRate('usd', 'byn', 320000000);
+  Last := FApp.GetLastFxFetchedAt;
+  AssertEquals('время получения курса в UTC ISO-8601', 20, Length(Last));
+  AssertEquals('суффикс UTC', 'Z', Copy(Last, 20, 1));
+  try
+    FApp.SetCalcCurrency('eur');
+    Fail('eur недопустим как валюта расчёта');
+  except
+    on E: EAppError do
+      AssertTrue('текст о валюте расчёта', Pos('usd или byn', E.Message) > 0);
+  end;
+end;
+
+procedure TTestStore.TestHideSmallBalancesSetting;
+begin
+  FApp.SetHideSmallBalances(True);
+  FApp.Close;
+  FApp.Open(FDbPath);
+  AssertTrue('признак сохраняется между открытиями', FApp.GetHideSmallBalances);
+  FApp.SetHideSmallBalances(False);
+  AssertFalse('признак сбрасывается', FApp.GetHideSmallBalances);
+end;
+
+procedure TTestStore.TestPurchaseValidation;
+var
+  P: TPurchase;
+  BuyID: Int64;
+begin
+  P := Default(TPurchase);
+  P.PortfolioID := FApp.DefaultPortfolioID;
+  P.CoinID := 'unknown-coin';
+  P.OccurredOn := '2024-01-01 00:00';
+  P.CurID := 'usd';
+  P.BaseCurID := 'usd';
+  P.Rate := OneRate;
+  P.Qty := 100000000;
+  P.Price := 100000000;
+  try
+    FApp.SaveBuy(P, BuyID);
+    Fail('монета вне справочника должна отклоняться');
+  except
+    on E: EAppError do
+      AssertTrue('текст о справочнике', Pos('справочник', E.Message) > 0);
+  end;
+
+  ImportBitcoin;
+  P.CoinID := 'bitcoin';
+  P.Rate := 2 * OneRate;
+  try
+    FApp.SaveBuy(P, BuyID);
+    Fail('для usd курс должен быть 1');
+  except
+    on E: EAppError do
+      AssertTrue('текст о курсе', Pos('курс равен 1', E.Message) > 0);
+  end;
 end;
 
 procedure TTestStore.TestBuySellRoundtrip;
@@ -56,6 +137,7 @@ var
   BuyID, SellID: Int64;
   Pos: TPositionRows;
 begin
+  ImportBitcoin;
   P := Default(TPurchase);
   P.PortfolioID := FApp.DefaultPortfolioID;
   P.CoinID := 'bitcoin';
@@ -96,6 +178,7 @@ var
   Picks: TLotPicks;
   BuyID, SellID: Int64;
 begin
+  ImportBitcoin;
   P := Default(TPurchase);
   P.PortfolioID := FApp.DefaultPortfolioID;
   P.CoinID := 'bitcoin';
@@ -126,6 +209,21 @@ begin
     on E: EAppError do
       AssertTrue('текст об остатке', Pos('остаток', E.Message) > 0);
   end;
+
+  S.Qty := 50000000;
+  S.Price := 6000000000000;
+  SetLength(Picks, 2);
+  Picks[0].PurchaseID := BuyID;
+  Picks[0].Qty := 25000000;
+  Picks[1].PurchaseID := BuyID;
+  Picks[1].Qty := 25000000;
+  try
+    FApp.SaveSell(S, Picks, SellID);
+    Fail('повтор партии в списании должен падать');
+  except
+    on E: EAppError do
+      AssertTrue('текст о дубле партии', Pos('дважды', E.Message) > 0);
+  end;
 end;
 
 procedure TTestStore.TestDeleteUsedPurchase;
@@ -135,6 +233,7 @@ var
   Picks: TLotPicks;
   BuyID, SellID: Int64;
 begin
+  ImportBitcoin;
   P := Default(TPurchase);
   P.PortfolioID := FApp.DefaultPortfolioID;
   P.CoinID := 'bitcoin';

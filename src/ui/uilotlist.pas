@@ -4,14 +4,15 @@ unit UILotList;
 
 { Список партий для списания в диалоге продажи. VST внутри панели: колонки
   «Партия», «Остаток», «К списанию». Порядок меняется перетаскиванием строк,
-  «К списанию» редактируется двойным кликом или F2. }
+  «К списанию» редактируется двойным кликом или F2. Визуально повторяет
+  основную таблицу: общие токены, метрики и отрисовка из UIGridStyle/UIPalette. }
 
 interface
 
 uses
   Classes, SysUtils, Controls, Graphics, Forms, StdCtrls, ExtCtrls, LCLType, Math, LazUTF8,
   {$ifdef Windows} ActiveX, {$else} laz.FakeActiveX, {$endif}
-  laz.VirtualTrees, UIPalette, UINumFmt, CoreTypes;
+  laz.VirtualTrees, UIPalette, UIGridStyle, UINumFmt, CoreTypes;
 
 type
   TLotRow = record
@@ -29,10 +30,30 @@ type
     FRows: TLotRows;
     FOnChanged: TNotifyEvent;
     function Px(AValue: Integer): Integer;
+    function RowText(ANode: PVirtualNode; AColumn: TColumnIndex): string;
     procedure TreeGetText(Sender: TBaseVirtualTree; Node: PVirtualNode;
       Column: TColumnIndex; TextType: TVSTTextType; var CellText: String);
     procedure TreePaintText(Sender: TBaseVirtualTree; const TargetCanvas: TCanvas;
       Node: PVirtualNode; Column: TColumnIndex; TextType: TVSTTextType);
+    procedure TreeDrawText(Sender: TBaseVirtualTree; TargetCanvas: TCanvas;
+      Node: PVirtualNode; Column: TColumnIndex; const AText: String;
+      const CellRect: TRect; var DefaultDraw: Boolean);
+    procedure TreeMeasureText(Sender: TBaseVirtualTree; TargetCanvas: TCanvas;
+      Node: PVirtualNode; Column: TColumnIndex; const AText: String;
+      var Extent: Integer);
+    procedure TreeBeforeItemErase(Sender: TBaseVirtualTree; TargetCanvas: TCanvas;
+      Node: PVirtualNode; const ItemRect: TRect; var ItemColor: TColor;
+      var EraseAction: TItemEraseAction);
+    procedure TreeBeforeCellPaint(Sender: TBaseVirtualTree; TargetCanvas: TCanvas;
+      Node: PVirtualNode; Column: TColumnIndex; CellPaintMode: TVTCellPaintMode;
+      CellRect: TRect; var ContentRect: TRect);
+    procedure TreeAfterItemPaint(Sender: TBaseVirtualTree; TargetCanvas: TCanvas;
+      Node: PVirtualNode; const ItemRect: TRect);
+    procedure TreeHotChange(Sender: TBaseVirtualTree; OldNode, NewNode: PVirtualNode);
+    procedure TreeHeaderQuery(Sender: TVTHeader; var PaintInfo: THeaderPaintInfo;
+      var Elements: THeaderPaintElements);
+    procedure TreeHeaderDraw(Sender: TVTHeader; var PaintInfo: THeaderPaintInfo;
+      const Elements: THeaderPaintElements);
     procedure TreeNewText(Sender: TBaseVirtualTree; Node: PVirtualNode;
       Column: TColumnIndex; const NewText: String);
     procedure TreeDragOver(Sender: TBaseVirtualTree; Source: TObject;
@@ -82,42 +103,49 @@ begin
   FTree.BorderStyle := bsNone;
   FTree.Color := clGridCard;
   FTree.NodeDataSize := 0;
+  FTree.TreeOptions.AutoOptions := [];
+  FTree.TreeOptions.AnimationOptions := [];
   FTree.TreeOptions.MiscOptions := [toEditable, toFullRepaintOnResize];
   FTree.TreeOptions.PaintOptions := [toHideFocusRect, toShowRoot];
   FTree.TreeOptions.SelectionOptions := [toFullRowSelect];
   FTree.ScrollBarOptions.ScrollBars := ssAutoVertical;
-  FTree.DefaultNodeHeight := Px(28);
+  FTree.DefaultNodeHeight := Px(GridRowHeight);
   FTree.Indent := 0;
-  FTree.Margin := Px(16);
+  FTree.Margin := Px(GridIndent);
+  FTree.TextMargin := 0;
   FTree.DragMode := dmAutomatic;
   FTree.EditDelay := 0;
-  FTree.Header.Height := Px(32);
-  FTree.Header.Options := [hoVisible, hoColumnResize, hoAutoResize, hoAutoSpring];
+  FTree.Header.Height := Px(GridHeaderHeight);
+  FTree.Header.Options := [hoVisible, hoColumnResize, hoOwnerDraw, hoHotTrack,
+    hoAutoResize, hoAutoSpring];
   FTree.Header.Background := clGridCard;
   FTree.Colors.FocusedSelectionColor := clGridSelected;
+  FTree.Colors.FocusedSelectionBorderColor := clGridSelected;
   FTree.Colors.UnfocusedSelectionColor := clGridSelected;
+  FTree.Colors.UnfocusedSelectionBorderColor := clGridSelected;
   FTree.Colors.SelectionTextColor := clGridText;
+  FTree.Colors.UnfocusedColor := clGridText;
 
   with FTree.Header.Columns.Add do
   begin
     Text := 'Партия';
-    Width := Px(160);
-    MinWidth := Px(80);
+    Width := Px(180);
+    MinWidth := Px(GridMinColWidth);
     Options := [coAllowClick, coEnabled, coResizable, coVisible, coAutoSpring];
   end;
   with FTree.Header.Columns.Add do
   begin
     Text := 'Остаток';
-    Width := Px(110);
-    MinWidth := Px(80);
+    Width := Px(120);
+    MinWidth := Px(GridMinColWidth);
     Alignment := taRightJustify;
     Options := [coAllowClick, coEnabled, coResizable, coVisible];
   end;
   with FTree.Header.Columns.Add do
   begin
     Text := 'К списанию';
-    Width := Px(130);
-    MinWidth := Px(80);
+    Width := Px(140);
+    MinWidth := Px(GridMinColWidth);
     Alignment := taRightJustify;
     Options := [coAllowClick, coEnabled, coResizable, coVisible, coEditable];
   end;
@@ -126,6 +154,14 @@ begin
 
   FTree.OnGetText := @TreeGetText;
   FTree.OnPaintText := @TreePaintText;
+  FTree.OnDrawText := @TreeDrawText;
+  FTree.OnMeasureTextWidth := @TreeMeasureText;
+  FTree.OnBeforeItemErase := @TreeBeforeItemErase;
+  FTree.OnBeforeCellPaint := @TreeBeforeCellPaint;
+  FTree.OnAfterItemPaint := @TreeAfterItemPaint;
+  FTree.OnHotChange := @TreeHotChange;
+  FTree.OnHeaderDrawQueryElements := @TreeHeaderQuery;
+  FTree.OnAdvancedHeaderDraw := @TreeHeaderDraw;
   FTree.OnNewText := @TreeNewText;
   FTree.OnDragOver := @TreeDragOver;
   FTree.OnDragDrop := @TreeDragDrop;
@@ -134,13 +170,8 @@ begin
 end;
 
 function TLotListEditor.Px(AValue: Integer): Integer;
-var
-  Dpi: Integer;
 begin
-  Dpi := Screen.PixelsPerInch;
-  if Dpi <= 0 then
-    Dpi := 96;
-  Result := MulDiv(AValue, Dpi, 96);
+  Result := GridPx(AValue);
 end;
 
 procedure TLotListEditor.LoadRows;
@@ -151,6 +182,26 @@ begin
     FTree.RootNodeCount := Length(FRows);
   finally
     FTree.EndUpdate;
+  end;
+end;
+
+function TLotListEditor.RowText(ANode: PVirtualNode;
+  AColumn: TColumnIndex): string;
+var
+  R: TLotRow;
+begin
+  Result := '';
+  if (ANode = nil) or (Integer(ANode^.Index) > High(FRows)) then
+    Exit;
+  R := FRows[ANode^.Index];
+  case AColumn of
+    ColLot:
+      if R.Note = '' then
+        Result := R.OccurredOn
+      else
+        Result := R.OccurredOn + '  ' + R.Note;
+    ColRemain: Result := FmtQty(R.AvailableQty - R.DeductQty);
+    ColDeduct: Result := FmtQty(R.DeductQty);
   end;
 end;
 
@@ -251,21 +302,8 @@ end;
 
 procedure TLotListEditor.TreeGetText(Sender: TBaseVirtualTree; Node: PVirtualNode;
   Column: TColumnIndex; TextType: TVSTTextType; var CellText: String);
-var
-  R: TLotRow;
 begin
-  if (Node = nil) or (Node^.Index > High(FRows)) then
-    Exit;
-  R := FRows[Node^.Index];
-  case Column of
-    ColLot:
-      if R.Note = '' then
-        CellText := R.OccurredOn
-      else
-        CellText := R.OccurredOn + '  ' + R.Note;
-    ColRemain: CellText := FmtQty(R.AvailableQty - R.DeductQty);
-    ColDeduct: CellText := FmtQty(R.DeductQty);
-  end;
+  CellText := Self.RowText(Node, Column);
 end;
 
 procedure TLotListEditor.TreePaintText(Sender: TBaseVirtualTree;
@@ -274,15 +312,135 @@ procedure TLotListEditor.TreePaintText(Sender: TBaseVirtualTree;
 var
   R: TLotRow;
 begin
-  if (Node = nil) or (Node^.Index > High(FRows)) then
+  if (Node = nil) or (Integer(Node^.Index) > High(FRows)) then
     Exit;
   R := FRows[Node^.Index];
-  if (Column = ColDeduct) and (R.DeductQty = 0) then
-    TargetCanvas.Font.Color := clGridMuted
-  else if Column = ColRemain then
+  if ((Column = ColDeduct) and (R.DeductQty = 0)) or (Column = ColRemain) then
     TargetCanvas.Font.Color := clGridMuted
   else
     TargetCanvas.Font.Color := clGridText;
+end;
+
+procedure TLotListEditor.TreeDrawText(Sender: TBaseVirtualTree;
+  TargetCanvas: TCanvas; Node: PVirtualNode; Column: TColumnIndex;
+  const AText: String; const CellRect: TRect; var DefaultDraw: Boolean);
+var
+  S: string;
+  X: Integer;
+begin
+  DefaultDraw := False;
+  S := RowText(Node, Column);
+  S := GridFitText(TargetCanvas, S, CellRect.Right - CellRect.Left);
+  if (Column >= 0) and (FTree.Header.Columns[Column].Alignment = taRightJustify) then
+    X := CellRect.Right - TargetCanvas.TextWidth(S)
+  else
+    X := CellRect.Left;
+  TargetCanvas.Brush.Style := bsClear;
+  TargetCanvas.TextOut(X,
+    (CellRect.Top + CellRect.Bottom - TargetCanvas.TextHeight(S)) div 2, S);
+end;
+
+procedure TLotListEditor.TreeMeasureText(Sender: TBaseVirtualTree;
+  TargetCanvas: TCanvas; Node: PVirtualNode; Column: TColumnIndex;
+  const AText: String; var Extent: Integer);
+var
+  S: string;
+begin
+  S := RowText(Node, Column);
+  Extent := TargetCanvas.TextWidth(S);
+  if (Column >= 0) and (FTree.Header.Columns[Column].Alignment = taRightJustify) then
+    Inc(Extent, Px(GridIndent));
+end;
+
+procedure TLotListEditor.TreeBeforeItemErase(Sender: TBaseVirtualTree;
+  TargetCanvas: TCanvas; Node: PVirtualNode; const ItemRect: TRect;
+  var ItemColor: TColor; var EraseAction: TItemEraseAction);
+begin
+  if Node = FTree.HotNode then
+    ItemColor := clGridHover
+  else
+    ItemColor := clGridCard;
+  EraseAction := eaColor;
+end;
+
+procedure TLotListEditor.TreeBeforeCellPaint(Sender: TBaseVirtualTree;
+  TargetCanvas: TCanvas; Node: PVirtualNode; Column: TColumnIndex;
+  CellPaintMode: TVTCellPaintMode; CellRect: TRect; var ContentRect: TRect);
+begin
+  if (Column >= 0) and (FTree.Header.Columns[Column].Alignment = taRightJustify) then
+    Dec(ContentRect.Right, Px(GridIndent));
+end;
+
+procedure TLotListEditor.TreeAfterItemPaint(Sender: TBaseVirtualTree;
+  TargetCanvas: TCanvas; Node: PVirtualNode; const ItemRect: TRect);
+begin
+  TargetCanvas.Brush.Style := bsSolid;
+  TargetCanvas.Brush.Color := clGridLine;
+  TargetCanvas.FillRect(Rect(ItemRect.Left, ItemRect.Bottom - 1, ItemRect.Right,
+    ItemRect.Bottom));
+end;
+
+procedure TLotListEditor.TreeHotChange(Sender: TBaseVirtualTree; OldNode,
+  NewNode: PVirtualNode);
+begin
+  if OldNode <> nil then
+    FTree.InvalidateNode(OldNode);
+  if NewNode <> nil then
+    FTree.InvalidateNode(NewNode);
+end;
+
+procedure TLotListEditor.TreeHeaderQuery(Sender: TVTHeader;
+  var PaintInfo: THeaderPaintInfo; var Elements: THeaderPaintElements);
+begin
+  Elements := [hpeBackground, hpeText];
+end;
+
+procedure TLotListEditor.TreeHeaderDraw(Sender: TVTHeader;
+  var PaintInfo: THeaderPaintInfo; const Elements: THeaderPaintElements);
+var
+  C: TCanvas;
+  R: TRect;
+  Col: TVirtualTreeColumn;
+  Title: string;
+  CenterY, X, TextRight: Integer;
+begin
+  C := PaintInfo.TargetCanvas;
+  R := PaintInfo.PaintRectangle;
+  if hpeBackground in Elements then
+  begin
+    C.Brush.Style := bsSolid;
+    C.Brush.Color := clGridCard;
+    C.FillRect(R);
+    C.Brush.Color := clGridLine;
+    C.FillRect(Rect(R.Left, R.Bottom - 1, R.Right, R.Bottom));
+  end;
+  Col := PaintInfo.Column;
+  if (Col = nil) or not (hpeText in Elements) then
+    Exit;
+  // Перед проходом текста VST сужает прямоугольник на 2 с каждой стороны.
+  Dec(R.Left, 2);
+  Dec(R.Top, 2);
+  Inc(R.Right, 2);
+  Inc(R.Bottom, 2);
+  C.Font := FTree.Font;
+  if PaintInfo.IsHoverIndex then
+    C.Font.Color := clGridText
+  else
+    C.Font.Color := clGridMuted;
+  C.Brush.Style := bsClear;
+  CenterY := (R.Top + R.Bottom) div 2;
+  if Col.Alignment = taRightJustify then
+  begin
+    TextRight := R.Right - Px(GridIndent);
+    Title := GridFitText(C, Col.Text, TextRight - R.Left);
+    X := TextRight - C.TextWidth(Title);
+  end
+  else
+  begin
+    X := R.Left + Px(GridIndent);
+    Title := GridFitText(C, Col.Text, R.Right - X);
+  end;
+  C.TextOut(X, CenterY - C.TextHeight(Title) div 2, Title);
 end;
 
 procedure TLotListEditor.TreeNewText(Sender: TBaseVirtualTree; Node: PVirtualNode;
@@ -290,9 +448,11 @@ procedure TLotListEditor.TreeNewText(Sender: TBaseVirtualTree; Node: PVirtualNod
 var
   V: Int64;
 begin
-  if (Column <> ColDeduct) or (Node = nil) or (Node^.Index > High(FRows)) then
+  if (Column <> ColDeduct) or (Node = nil)
+    or (Integer(Node^.Index) > High(FRows)) then
     Exit;
-  if ParseScaled(NewText, 8, V) and (V >= 0) then
+  if ParseScaled(NewText, 8, V) and (V >= 0)
+    and (V <= FRows[Node^.Index].AvailableQty) then
     FRows[Node^.Index].DeductQty := V;
   FTree.InvalidateNode(Node);
   if Assigned(FOnChanged) then
@@ -361,7 +521,7 @@ procedure TLotListEditor.TreeKeyDown(Sender: TObject; var Key: Word;
 var
   Node: PVirtualNode;
 begin
-  if (Key = VK_F2) then
+  if Key = VK_F2 then
   begin
     Node := FTree.FocusedNode;
     if Node <> nil then

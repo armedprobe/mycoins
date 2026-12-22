@@ -21,7 +21,7 @@ interface
 
 uses
   Classes, SysUtils, Types, Controls, Graphics, Forms, Menus, StdCtrls, ExtCtrls,
-  Math, LazUTF8, LCLType, laz.VirtualTrees, UIPalette;
+  Math, LazUTF8, LCLType, laz.VirtualTrees, UIPalette, UIGridStyle;
 
 type
   TGridStyle = (gsNormal, gsMuted, gsPositive, gsNegative);
@@ -178,16 +178,15 @@ type
 implementation
 
 const
-  LogicalHeaderHeight = 40;
-  LogicalFooterHeight = 40;
-  LogicalRowHeight = 28;
-  LogicalIndent = 16;
-  LogicalMinColWidth = 80;
-  LogicalBadgeHeight = 20;
-  LogicalBadgeRadius = 4;
-  LogicalDotZone = 20;
-  LogicalLinkGap = 16;
-  Ellipsis = #$E2#$80#$A6;  // U+2026, записан байтами UTF-8: литерал стал бы WideString
+  LogicalHeaderHeight = GridHeaderHeight;
+  LogicalFooterHeight = GridFooterHeight;
+  LogicalRowHeight = GridRowHeight;
+  LogicalIndent = GridIndent;
+  LogicalMinColWidth = GridMinColWidth;
+  LogicalBadgeHeight = GridBadgeHeight;
+  LogicalBadgeRadius = GridBadgeRadius;
+  LogicalDotZone = GridDotZone;
+  LogicalLinkGap = GridLinkGap;
   WheelStep = 120;
   MenuItemSortAsc = 0;
   MenuItemSortDesc = 1;
@@ -294,13 +293,8 @@ end;
 { Метрики. Логические размеры заданы для 96 DPI и масштабируются системным. }
 
 function TGridCard.Px(AValue: Integer): Integer;
-var
-  Dpi: Integer;
 begin
-  Dpi := Screen.PixelsPerInch;
-  if Dpi <= 0 then
-    Dpi := 96;
-  Result := MulDiv(AValue, Dpi, 96);
+  Result := GridPx(AValue);
 end;
 
 procedure TGridCard.DoEnter;
@@ -732,19 +726,8 @@ end;
 
 function TGridCard.FitText(ACanvas: TCanvas; const AText: string;
   AMaxWidth: Integer): string;
-var
-  Len: Integer;
 begin
-  Result := AText;
-  if (AMaxWidth <= 0) or (ACanvas.TextWidth(Result) <= AMaxWidth) then
-    Exit;
-  Len := UTF8Length(Result);
-  while (Len > 0) and (ACanvas.TextWidth(UTF8Copy(Result, 1, Len) + Ellipsis) > AMaxWidth) do
-    Dec(Len);
-  if Len > 0 then
-    Result := UTF8Copy(Result, 1, Len) + Ellipsis
-  else
-    Result := '';
+  Result := GridFitText(ACanvas, AText, AMaxWidth);
 end;
 
 { Шапка: сортировка и меню колонки }
@@ -1044,7 +1027,7 @@ begin
   else if AHot then
   begin
     ALink.Font.Color := clGridText;
-    ALink.Font.Style := [fsUnderline];
+    ALink.Font.Style := [];
     ALink.Cursor := crHandPoint;
   end
   else
@@ -1098,11 +1081,20 @@ procedure TGridCard.TreeKeyAction(Sender: TBaseVirtualTree; var CharCode: Word;
   var Shift: TShiftState; var DoDefault: Boolean);
 var
   Current, Target: PVirtualNode;
+  I: Integer;
 begin
   if Length(FVis) = 0 then
     Exit;
   Current := FTree.FocusedNode;
   case CharCode of
+    VK_A:
+      if ssCtrl in Shift then
+      begin
+        FTree.ClearSelection;
+        for I := PageFirst to PageLast - 1 do
+          FTree.Selected[FVis[I]] := True;
+        DoDefault := False;
+      end;
     VK_NEXT, VK_PRIOR:
       begin
         if CharCode = VK_NEXT then
