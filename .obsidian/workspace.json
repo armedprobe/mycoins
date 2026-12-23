@@ -13,12 +13,25 @@
             "state": {
               "type": "markdown",
               "state": {
-                "file": "spec/2-model.md",
+                "file": "spec/tasks/2026-12-22-csv-import.md",
                 "mode": "source",
                 "source": false
               },
               "icon": "lucide-file",
-              "title": "2-model"
+              "title": "2026-12-22-csv-import"
+            }
+          },
+          {
+            "id": "191d6cd7c3f4d2d5",
+            "type": "leaf",
+            "state": {
+              "type": "dbml-layout-view",
+              "state": {
+                "path": "spec/7-schema.dbml",
+                "file": "spec/7-schema.dbml"
+              },
+              "icon": "database",
+              "title": "7-schema.dbml"
             }
           }
         ]
@@ -99,8 +112,8 @@
             "state": {
               "type": "backlink",
               "state": {
-                "file": "spec/intent-ui-kit.md",
-                "collapseAll": false,
+                "file": "spec/tasks/2026-12-22-csv-import.md",
+                "collapseAll": true,
                 "extraContext": false,
                 "sortOrder": "alphabetical",
                 "showSearch": false,
@@ -161,8 +174,8 @@
             "state": {
               "type": "outline",
               "state": {
-                "file": "spec/intent-ui-kit.md",
-                "followCursor": false,
+                "file": "spec/tasks/2026-12-22-csv-import.md",
+                "followCursor": true,
                 "showSearch": false,
                 "searchQuery": ""
               },
@@ -170,12 +183,12 @@
               "title": "Структура"
             }
           }
-        ]
+        ],
+        "currentTab": 4
       }
     ],
     "direction": "horizontal",
-    "width": 300,
-    "collapsed": true
+    "width": 300
   },
   "left-ribbon": {
     "hiddenItems": {
@@ -188,11 +201,14 @@
       "bases:Создать новую базу": false
     }
   },
-  "active": "01dde013217bdef8",
+  "active": "b64f76c32ccbe2c0",
   "lastOpenFiles": [
+    "spec/7-schema.dbml",
+    "spec/tasks/2026-12-22-csv-import.md",
+    "spec/6-ui-forms.md",
+    "spec/2-model.md",
     "lib/x86_64-win64/mycoins.reslst",
     "spec/1-spec-general.md",
-    "spec/6-ui-forms.md",
     "bin/testcore_new.exe",
     "bin/testcore",
     "lib/x86_64-win64/testcore.o",
@@ -201,9 +217,7 @@
     "lib/x86_64-win64/testcalc.ppu",
     "lib/x86_64-win64/testcalc.o",
     "lib/x86_64-win64/uisellform.ppu",
-    "lib/x86_64-win64/uisellform.lfm",
     "spec/5-ui.md",
-    "spec/2-model.md",
     "spec/3-user-story.md",
     "spec/4-integrations.md",
     "spec/refs/ui-grid-example.jpg",

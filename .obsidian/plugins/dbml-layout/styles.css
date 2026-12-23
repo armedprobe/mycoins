@@ -1,0 +1,1291 @@
+.dbl-message { padding: 1rem; }
+.dbl-root { display: grid; grid-template: auto minmax(0,1fr) / minmax(0,1fr) auto; container-type: inline-size; min-height: 0; height: 100%; font-family: var(--font-interface); color: var(--text-normal); }
+.dbl-toolbar { display: flex; flex-wrap: wrap; grid-column: 1 / -1; align-items: center; gap: .35rem 1rem; padding: .75rem 1rem; background: var(--background-secondary); border-bottom: 1px solid var(--background-modifier-border); }
+.dbl-title { font-weight: var(--font-semibold); overflow-wrap: anywhere; }
+.dbl-status { font-size: var(--font-ui-smaller); color: var(--text-muted); }
+.dbl-status[data-tone="error"] { color: var(--text-error); }
+.dbl-scroll { grid-area: 2 / 1; overflow: auto; min-height: 0; background-color: var(--background-primary); }
+.dbl-stage { position: relative; background-image: radial-gradient(var(--background-modifier-border) 1px, transparent 1px); background-size: 20px 20px; }
+.dbl-lines { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; color: var(--interactive-accent); }
+.dbl-card { position: absolute; width: 230px; border: 1px solid var(--background-modifier-border); border-radius: 8px; overflow: hidden; background: var(--background-secondary); box-shadow: 0 2px 6px #0002; }
+.dbl-card .dbl-grip { display: block; text-align: left; width: 100%; height: auto; min-height: 35px; padding: 6px 10px; background: var(--interactive-normal); color: var(--text-normal); cursor: grab; font-weight: var(--font-semibold); border-radius: 0; touch-action: none; user-select: none; overflow-wrap: anywhere; }
+.dbl-grip:active { cursor: grabbing; }
+.dbl-grip:focus-visible { outline: 2px solid var(--interactive-accent); outline-offset: -3px; }
+.dbl-fields { list-style: none; margin: 0; padding: .25rem 0; }
+.dbl-field { display: flex; align-items: center; gap: .25rem .65rem; border-top: 1px solid var(--background-modifier-border); padding: .2rem .55rem; overflow-wrap: anywhere; font-size: var(--font-ui-smaller); }
+
+
+.dbl-edit:not([hidden]) {
+  display: flex; flex-wrap: wrap; align-items: center; gap: .5rem;
+  flex: none; padding: .75rem; background: var(--background-primary); color: var(--text-normal);
+}
+.dbl-edit > * { max-width: 100%; min-width: 0; overflow-wrap: anywhere; }
+.dbl-edit input, .dbl-edit select { flex: 1 1 10rem; }
+.dbl-edit pre, .dbl-edit h3, .dbl-edit [role="alert"]:not(:empty) { flex-basis: 100%; margin: 0; white-space: pre-wrap; }
+.dbl-edit pre { max-height: 10rem; overflow: auto; user-select: text; }
+.dbl-create > :is(strong, small, output, .dbl-folders, .dbl-preference) { flex-basis: 100%; }
+.dbl-preference { display: grid; gap: .25rem; justify-items: start; }
+.dbl-preference small { color: var(--text-muted); }
+.dbl-folders { max-height: 10rem; overflow: auto; }
+.dbl-folders button { display: block; width: 100%; height: auto; padding: .4rem; white-space: normal; overflow-wrap: anywhere; text-align: left; }
+.dbl-folders button[aria-pressed="true"] { background: var(--background-modifier-active-hover); font-weight: bold; }
+.dbl-toolbar .dbl-add { margin-inline-start: auto; }
+.dbl-stage { min-width: 100%; min-height: 100%; }
+.dbl-card { box-sizing: border-box; border-radius: 12px; }
+.dbl-card:focus-within, .dbl-card:hover { border-color: var(--interactive-accent); }
+.dbl-card .dbl-grip { border-top: 3px solid var(--interactive-accent); box-shadow: none; }
+.dbl-field { font-family: var(--font-monospace); min-height: 31px; }
+.dbl-key { color: var(--text-warning); font-size: 10px; font-weight: 700; }
+.dbl-name { flex: 1; min-width: 0; }
+.dbl-card .dbl-type, .dbl-choices button {
+  height: auto; padding: 3px 7px; font: 12px var(--font-monospace);
+  box-shadow: none; color: var(--text-accent); background: var(--background-modifier-hover);
+  white-space: normal; overflow-wrap: anywhere;
+}
+.dbl-card .dbl-type { max-width: 56%; }
+.dbl-card .dbl-column {
+  width: 100%; border-radius: 0; border-top: 1px solid var(--background-modifier-border);
+  background: transparent; color: var(--text-muted); box-shadow: none; font-size: var(--font-ui-small);
+}
+.dbl-card button:not(:disabled):hover, .dbl-choices button:hover {
+  background: var(--background-modifier-active-hover); color: var(--text-normal); cursor: pointer;
+}
+.dbl-card button.dbl-grip:hover { cursor: grab; }
+.dbl-inspector:not([hidden]) {
+  grid-area: 2 / 2; width: 320px; padding: 18px; box-sizing: border-box;
+  overflow: auto; background: var(--background-secondary); border-left: 1px solid var(--background-modifier-border);
+  display: flex; flex-direction: column; gap: 16px; font-size: var(--font-ui-small);
+}
+.dbl-inspector > * { flex: none; }
+.dbl-inspector h3 { margin: 0; font-size: var(--font-ui-medium); }
+.dbl-inspector label { display: grid; gap: 6px; margin-bottom: 14px; }
+.dbl-inspector small, .dbl-inspector label span { color: var(--text-muted); }
+.dbl-inspector :is(input,select) { width: 100%; min-width: 0; height: 36px; font-family: var(--font-monospace); }
+.dbl-inspector pre { white-space: pre-wrap; overflow-wrap: anywhere; padding: 12px; background: var(--background-primary); user-select: text; }
+.dbl-actions, .dbl-choices { display: flex; flex-wrap: wrap; gap: 7px; }
+.dbl-actions { border-top: 1px solid var(--background-modifier-border); padding-top: 14px; justify-content: flex-end; }
+.dbl-actions button:first-child { margin-right: auto; }
+.dbl-inspector .dbl-status:empty { display: none; }
+@container (max-width: 660px) {
+  .dbl-inspector:not([hidden]) { grid-area: 2 / 1; width: 100%; z-index: 1; border: 0; }
+  .dbl-inspector:not([hidden]) + .dbl-scroll { visibility: hidden; }
+  .dbl-toolbar { padding: 8px; gap: 6px; }
+  .dbl-toolbar .dbl-title { flex: 1; min-width: 0; }
+  .dbl-toolbar .dbl-status { order: 1; }
+}
+
+/* Split workspace */
+.dbl-studio {
+  display: flex; height: 100%; min-height: 0; overflow: hidden;
+  background: var(--background-primary); color: var(--text-normal);
+  font: var(--font-ui-small) var(--font-interface); container-type: inline-size;
+}
+.dbl-canvas { flex: 1; min-width: 0; min-height: 0; }
+.dbl-code:not([hidden]) {
+  display: grid; grid-template-rows: auto minmax(0,1fr) auto;
+  width: clamp(300px,30%,540px); border-right: 1px solid var(--background-modifier-border);
+  background: var(--background-primary);
+}
+.dbl-code-head, .dbl-studio .dbl-toolbar {
+  display: flex; align-items: center; gap: 8px; padding: 9px 12px;
+  min-height: 52px; border-bottom: 1px solid var(--background-modifier-border);
+  background: var(--background-secondary);
+}
+.dbl-code-head strong { margin-right: auto; color: var(--text-accent); }
+.dbl-code-head button, .dbl-toolbar button { font-size: var(--font-ui-smaller); }
+.dbl-code > .dbl-status { padding: 10px 14px; border-top: 1px solid var(--background-modifier-border); }
+.dbl-source { display: grid; grid-template-columns: auto minmax(0,1fr); min-height: 0; }
+.dbl-source > div, .dbl-source textarea {
+  box-sizing: border-box; height: 100%; margin: 0; padding: 16px 10px;
+  font: 13px/22px var(--font-monospace); tab-size: 2; white-space: pre; border: none;
+}
+.dbl-source > div {
+  text-align: right; user-select: none; color: var(--text-faint); overflow: hidden;
+  background: var(--background-secondary); min-width: 38px; padding-bottom: 40px;
+}
+.dbl-source textarea {
+  width: 100%; resize: none; color: var(--text-normal); background: transparent;
+  border-radius: 0; overflow: auto; caret-color: var(--interactive-accent);
+}
+.dbl-source textarea:focus { box-shadow: inset 2px 0 var(--interactive-accent); }
+.dbl-root { position: relative; }
+.dbl-zoom {
+  display: flex; grid-area: 2 / 1; align-self: end; justify-self: end; z-index: 1;
+  margin: 16px; padding: 3px; border-radius: 9px; background: var(--background-secondary);
+  box-shadow: 0 2px 12px #0002; border: 1px solid var(--background-modifier-border);
+}
+.dbl-zoom button { box-shadow: none; background: transparent; font-size: 13px; min-width: 32px; }
+.dbl-zoom button:hover { background: var(--background-modifier-hover); }
+.dbl-stage { cursor: grab; }
+.dbl-stage:active { cursor: grabbing; }
+.dbl-stage .dbl-card { cursor: default; border-radius: 7px; }
+.dbl-stage .dbl-card .dbl-grip {
+  background: #315777; color: white; border: 0; font: 600 14px var(--font-monospace);
+  border-radius: 0; opacity: 1;
+}
+.dbl-stage .dbl-card:nth-of-type(3n+2) .dbl-grip { background: #226860; }
+.dbl-stage .dbl-card:nth-of-type(3n) .dbl-grip { background: #60508b; }
+.dbl-lines { color: var(--text-muted); }
+.dbl-stage .dbl-type { font-family: var(--font-monospace); color: var(--text-accent); }
+.dbl-stage .dbl-field:hover { background: var(--background-modifier-hover); }
+.dbl-inspector:not([hidden]) ~ .dbl-zoom { display: none; }
+@container (max-width: 850px) {
+  .dbl-toolbar [role=status]:not([data-tone=error]) { display: none; }
+}
+@container (max-width: 700px) {
+  .dbl-code:not([hidden]) { width: 100%; height: 42%; min-height: 0; border-bottom: 1px solid var(--background-modifier-border); }
+}
+.dbl-studio { position: relative; }
+@container (max-width: 700px) {
+  .dbl-code:not([hidden]) { position: absolute; inset: 0 0 auto; }
+  .dbl-code:not([hidden]) + .dbl-canvas { margin-top: 0; height: 58%; align-self: end; }
+}
+.dbl-empty { position: absolute; left: 24px; top: 36px; color: var(--text-muted); max-width: 230px; }
+.dbl-stage .dbl-card .dbl-grip:not(:disabled):hover { filter: brightness(1.18); }
+.dbl-stage .dbl-card .dbl-grip:disabled { cursor: default; }
+.dbl-stage .dbl-type { text-align: right; }
+.dbl-stage .dbl-field { column-gap: 6px; }
+.dbl-card button.dbl-port {
+  display: grid; place-items: center; flex: none; width: 18px; height: 22px;
+  min-width: 0; min-height: 0; padding: 0; border: 0; background: transparent;
+  box-shadow: none; touch-action: none; cursor: crosshair;
+}
+.dbl-port::before {
+  content: ""; width: 9px; height: 9px; border-radius: 50%; box-sizing: border-box;
+  border: 2px solid var(--text-muted);
+}
+.dbl-card .dbl-field button.dbl-port:hover { cursor: crosshair; }
+.dbl-port:hover::before, .dbl-linking .dbl-port::before {
+  background: var(--interactive-accent); border-color: var(--interactive-accent);
+}
+.dbl-target { outline: 2px solid var(--interactive-accent); outline-offset: -2px; }
+.dbl-linking .dbl-lines { z-index: 2; }
+.dbl-wire { stroke: var(--interactive-accent); fill: none; stroke-width: 2.5; stroke-dasharray: 6 3; }
+.dbl-field .dbl-fk { color: var(--text-accent); }
+
+/* Diagram layout and Markdown embeds */
+.dbml-shell {
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 10px;
+  background: var(--background-secondary);
+  margin: 0.75em 0 1.25em;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-height: 75vh;
+  height: 75vh;
+  max-height: 90vh;
+}
+
+/* R37 toolbar: see "Lifecycle toolbar" block at the end of this file. */
+
+.dbml-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem 0.9rem;
+  padding: 0.45rem 0.85rem;
+  border-bottom: 1px solid var(--background-modifier-border);
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+.dbml-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.dbml-dot {
+  width: 0.55rem;
+  height: 0.55rem;
+  border-radius: 999px;
+  display: inline-block;
+}
+
+.dbml-legend-line {
+  width: 1.4rem;
+  height: 0;
+  border-top: 2px solid var(--text-muted);
+  display: inline-block;
+}
+
+.dbml-legend-line.is-declared {
+  border-top-style: solid;
+  border-top-color: #15803d;
+}
+
+.dbml-legend-line.is-codepath {
+  border-top-style: dashed;
+  border-top-color: #4338ca;
+}
+
+.dbml-legend-line.is-inferred {
+  border-top-style: dotted;
+  border-top-color: #b45309;
+}
+
+.dbml-viewport {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  height: auto !important; /* fill shell; ignore inline fixed height from old // height: */
+  overflow: hidden; /* pan = two-finger; empty drag = marquee — no scrollbars */
+  cursor: default;
+  background:
+    radial-gradient(circle at 1px 1px, color-mix(in srgb, var(--text-muted) 18%, transparent) 1px, transparent 0)
+    0 0 / 16px 16px;
+  scrollbar-width: none;
+}
+
+.dbml-viewport::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+.dbml-viewport.is-panning {
+  cursor: grabbing;
+}
+
+.dbml-viewport.is-marqueeing {
+  cursor: crosshair;
+}
+
+.dbml-canvas {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+  /* R45: no will-change. A promoted world-sized canvas (10511x8895) is rastered off-screen too;
+     zoom-out on Retina needed ~380 Mpx of GPU tiles and Electron flashed the window. */
+  overflow: visible;
+}
+
+.dbml-board {
+  position: relative;
+  min-width: 100%;
+  min-height: 100%;
+  cursor: default;
+  overflow: visible;
+}
+
+.dbml-edges {
+  position: absolute;
+  overflow: visible;
+  pointer-events: none;
+  z-index: 1;
+  /* R43: no own GPU layer. A world-sized promoted SVG (8135x6519 on a 62-table schema) also forced a
+     same-size squashing layer for the cards; any viewport resize (Show/Hide code) re-rasterised
+     both and Electron flashed the whole window. Motion now lives on the small .dbml-flow-layer. */
+}
+
+.dbml-edge-hit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 14;
+  pointer-events: stroke;
+  cursor: pointer;
+}
+
+.dbml-edge-hit.is-selected {
+  cursor: grab;
+}
+
+.dbml-edge {
+  fill: none;
+  stroke-width: 2;
+  stroke: #94a3b8;
+  opacity: 0.95;
+  pointer-events: stroke;
+  cursor: pointer;
+}
+
+.dbml-edge.is-selected {
+  cursor: grab;
+}
+
+.dbml-edge-handle {
+  fill: #60a5fa;
+  stroke: #eff6ff;
+  stroke-width: 1.5;
+  pointer-events: all;
+  cursor: grab;
+}
+
+.dbml-edge-handle.is-v {
+  cursor: ew-resize;
+}
+
+.dbml-edge-handle.is-h {
+  cursor: ns-resize;
+}
+
+.dbml-edge-handle.is-active {
+  fill: #3b82f6;
+}
+
+.dbml-edge-corner {
+  fill: #93c5fd;
+  stroke: #1d4ed8;
+  stroke-width: 1.5;
+  pointer-events: all;
+  cursor: move;
+}
+
+.dbml-edge-corner.is-active {
+  fill: #3b82f6;
+}
+
+.dbml-edge-port {
+  fill: #dbeafe;
+  stroke: #2563eb;
+  stroke-width: 1.8;
+  pointer-events: all;
+  cursor: ew-resize;
+}
+
+.dbml-edge-port.is-active {
+  fill: #3b82f6;
+  stroke: #1e40af;
+}
+
+.dbml-crows-foot,
+.dbml-onebar-line {
+  fill: none;
+  stroke: #94a3b8;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+
+.dbml-crows-circle {
+  fill: var(--background-primary, #ffffff);
+  stroke: #94a3b8;
+  stroke-width: 1.6;
+  pointer-events: none;
+}
+
+.dbml-crows-foot.is-declared,
+.dbml-onebar-line.is-declared,
+.dbml-crows-circle.is-declared {
+  stroke: #15803d;
+}
+
+.dbml-crows-foot.is-codepath,
+.dbml-onebar-line.is-codepath,
+.dbml-crows-circle.is-codepath {
+  stroke: #64748b;
+}
+
+.dbml-crows-foot.is-inferred,
+.dbml-onebar-line.is-inferred,
+.dbml-crows-circle.is-inferred {
+  stroke: #b45309;
+}
+
+.dbml-viewport.is-edge-dragging,
+.dbml-viewport.is-edge-dragging .dbml-board {
+  cursor: grabbing;
+}
+
+.dbml-viewport.is-edge-dragging.is-axis-v,
+.dbml-viewport.is-edge-dragging.is-axis-v .dbml-board {
+  cursor: ew-resize;
+}
+
+.dbml-viewport.is-edge-dragging.is-axis-h,
+.dbml-viewport.is-edge-dragging.is-axis-h .dbml-board {
+  cursor: ns-resize;
+}
+
+.dbml-edge.is-declared {
+  stroke: #15803d;
+  stroke-width: 2.2;
+}
+
+.dbml-edge.is-codepath {
+  stroke: #4338ca;
+}
+
+.dbml-edge.is-inferred {
+  stroke: #b45309;
+}
+
+.dbml-edge.is-active {
+  opacity: 1;
+  stroke: #3b82f6;
+  stroke-width: 2.6;
+  stroke-dasharray: none;
+}
+
+.dbml-edge.is-flowing {
+  opacity: 1;
+  stroke: #60a5fa;
+  stroke-width: 2.8;
+  stroke-dasharray: 10 8;
+  stroke-linecap: round;
+  /* R42: the base path stays still (solid); motion lives on the small .dbml-flow-layer. */
+  animation: none;
+  stroke-dasharray: none;
+}
+
+.dbml-edge.is-flowing.is-active,
+.dbml-edge.is-flowing.is-selected {
+  stroke: #3b82f6;
+}
+
+@keyframes dbml-edge-flow {
+  /* Path is child → parent; positive offset reads as parent → child flow */
+  to {
+    stroke-dashoffset: 54;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dbml-edge.is-flowing {
+    animation: none;
+    stroke-dasharray: 4 4;
+  }
+}
+
+.dbml-edge.is-active ~ .dbml-crows .dbml-crows-foot,
+.dbml-edge.is-active ~ .dbml-crows .dbml-crows-circle,
+.dbml-edge.is-active ~ .dbml-onebar .dbml-onebar-line,
+.dbml-edge.is-flowing ~ .dbml-crows .dbml-crows-foot,
+.dbml-edge.is-flowing ~ .dbml-crows .dbml-crows-circle,
+.dbml-edge.is-flowing ~ .dbml-onebar .dbml-onebar-line {
+  stroke: #3b82f6;
+}
+
+.dbml-arrow.is-declared {
+  fill: #15803d;
+}
+
+.dbml-arrow.is-codepath {
+  fill: #4338ca;
+}
+
+.dbml-arrow.is-inferred {
+  fill: #b45309;
+}
+
+.dbml-edge-label {
+  fill: var(--text-muted);
+  font-size: 10px;
+  font-family: var(--font-monospace);
+  opacity: 0.55;
+  pointer-events: none;
+}
+
+.dbml-edge-label.is-active {
+  fill: var(--text-normal);
+  opacity: 1;
+  font-weight: 650;
+}
+
+.dbml-edge-label-bg {
+  fill: var(--background-primary);
+  opacity: 0.75;
+  stroke: var(--background-modifier-border);
+  stroke-width: 1;
+}
+
+.dbml-edge-label-bg.is-active {
+  opacity: 0.95;
+  stroke: #4338ca;
+}
+
+/* The chip moves along its own SVG line; do not intercept clicks between chips. */
+.dbml-edge-label-control { outline: none; }
+.dbml-edge-label-control .dbml-edge-label-bg {
+  pointer-events: all;
+  touch-action: none;
+  cursor: grab;
+}
+.dbml-edge-label-control.is-label-dragging .dbml-edge-label-bg { cursor: grabbing; }
+.dbml-edge-label-control:hover .dbml-edge-label-bg,
+.dbml-edge-label-control:focus-visible .dbml-edge-label-bg,
+.dbml-edge-label-control.is-label-dragging .dbml-edge-label-bg {
+  opacity: 1;
+  stroke: var(--interactive-accent);
+}
+.dbml-edge-label-control:hover .dbml-edge-label,
+.dbml-edge-label-control:focus-visible .dbml-edge-label,
+.dbml-edge-label-control.is-label-dragging .dbml-edge-label { opacity: 1; }
+
+.dbml-cardinal {
+  fill: var(--text-muted);
+  font-size: 10px;
+  font-family: var(--font-monospace);
+  opacity: 0.7;
+  pointer-events: none;
+}
+
+.dbml-cardinal.is-active {
+  fill: var(--text-normal);
+  opacity: 1;
+  font-weight: 700;
+}
+
+.dbml-marquee {
+  position: absolute;
+  z-index: 8;
+  border: 1px dashed #60a5fa;
+  background: color-mix(in srgb, #3b82f6 18%, transparent);
+  pointer-events: none;
+}
+
+.dbml-card {
+  position: absolute;
+  width: max-content;
+  min-width: 250px;
+  max-width: 560px;
+  box-sizing: border-box;
+  z-index: 2;
+  border: 1px solid color-mix(in srgb, var(--dbml-accent, #4338ca) 45%, var(--background-modifier-border));
+  border-radius: 8px;
+  background: var(--background-primary);
+  box-shadow: 0 1px 2px color-mix(in srgb, black 8%, transparent);
+  overflow: visible;
+  user-select: none;
+  cursor: move; /* four-arrow move cursor when controlling tables */
+}
+
+.dbml-card.is-expanded {
+  z-index: 3;
+}
+
+.dbml-card.is-selected {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--dbml-accent, #4338ca) 55%, transparent);
+}
+
+.dbml-card.is-dragging {
+  opacity: 0.95;
+  z-index: 5;
+}
+
+.dbml-card-head {
+  background: color-mix(in srgb, var(--dbml-accent, #4338ca) 14%, var(--background-primary));
+  border-bottom: 2px solid var(--dbml-accent, #4338ca);
+  padding: 0.4rem 0.55rem;
+  font-weight: 650;
+  font-size: 0.82rem;
+  font-family: var(--font-monospace);
+  overflow-wrap: anywhere;
+  cursor: move;
+}
+
+.dbml-card.is-dragging,
+.dbml-card.is-dragging .dbml-card-head {
+  cursor: move;
+}
+
+.dbml-card-body {
+  padding: 0.25rem 0;
+  overflow: visible;
+  max-height: none;
+}
+
+.dbml-row {
+  display: grid;
+  grid-template-columns: 0.7rem minmax(0, 1fr) auto;
+  gap: 0.35rem;
+  align-items: center;
+  padding: 0.12rem 0.55rem;
+  font-size: 0.72rem;
+  font-family: var(--font-monospace);
+}
+
+.dbml-row.is-linked {
+  background: color-mix(in srgb, #3b82f6 14%, transparent);
+}
+
+.dbml-row + .dbml-row {
+  border-top: 1px solid color-mix(in srgb, var(--background-modifier-border) 70%, transparent);
+}
+
+.dbml-col-name,
+.dbml-col-type {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.dbml-key {
+  width: 0.45rem;
+  height: 0.45rem;
+  border-radius: 2px;
+  background: transparent;
+}
+
+.dbml-key.is-pk {
+  background: #ca8a04;
+}
+
+.dbml-col-name.is-pk {
+  font-weight: 700;
+  color: var(--text-normal);
+}
+
+.dbml-col-type {
+  color: var(--text-muted);
+  font-size: 0.68rem;
+  max-inline-size: min(16rem, 260px);
+}
+
+/* Only exceptionally long names hit the bounded card width. Keep the row
+   stable for the connector while making the whole identifier keyboard-readable. */
+.dbml-row[data-full-name] { position: relative; }
+.dbml-col-name:focus-visible { outline: 1px solid var(--interactive-accent); }
+.dbml-row[data-full-name]:has(.dbml-col-name:focus-visible)::after {
+  content: attr(data-full-name);
+  position: absolute;
+  inset-inline: 0.55rem;
+  top: 100%;
+  padding: 0.3rem 0.45rem;
+  z-index: 8;
+  color: var(--text-normal);
+  background: var(--background-primary);
+  border: 1px solid var(--interactive-accent);
+  border-radius: 4px;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  pointer-events: none;
+}
+
+.dbml-more {
+  display: block;
+  width: calc(100% - 0.5rem);
+  margin: 0.15rem 0.25rem 0.35rem;
+  padding: 0.28rem 0.45rem;
+  border: 1px dashed color-mix(in srgb, var(--dbml-accent, #4338ca) 45%, var(--background-modifier-border));
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--dbml-accent, #4338ca) 10%, var(--background-primary));
+  color: var(--text-accent);
+  font-size: 0.7rem;
+  font-family: var(--font-monospace);
+  text-align: left;
+  cursor: pointer;
+}
+
+.dbml-more:hover {
+  background: color-mix(in srgb, var(--dbml-accent, #4338ca) 18%, var(--background-primary));
+}
+
+.dbml-more:disabled {
+  opacity: 0.7;
+  cursor: wait;
+}
+
+.dbml-error {
+  padding: 0.75rem 1rem;
+  color: var(--text-error);
+  font-size: 0.85rem;
+}
+
+.dbml-empty {
+  padding: 1rem;
+  color: var(--text-muted);
+  font-size: 0.85rem;
+}
+
+.dbml-markdown-notice {
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 8px;
+  background: var(--background-secondary);
+  color: var(--text-normal);
+}
+.dbml-markdown-notice p { margin: 0.3em 0; color: var(--text-muted); }
+
+.dbml-file-view {
+  padding: 0.5rem;
+  height: 100%;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.dbml-file-view .dbml-shell {
+  flex: 1;
+  height: 100%;
+  max-height: none;
+  min-height: 0;
+  margin: 0;
+}
+.dbl-studio > .dbml-shell {
+  margin: 0; height: 100%; min-height: 0; max-height: none; border: none;
+  border-radius: 0; min-width: 0; flex: 1;
+}
+.dbl-studio [hidden] { display: none !important; }
+.dbml-shell .dbml-legend { max-height: 15%; overflow: auto; }
+.dbml-card-head, .dbml-edge-hit, .dbml-viewport { touch-action: none; }
+.dbl-layout-open { white-space: nowrap; }
+
+
+/* Keep normal editing and layout controls together, including with source hidden. */
+.dbl-workspace-tools, .dbl-search-tools, .dbl-arrange-tools, .dbl-source-actions {
+  display: flex; align-items: center; flex-wrap: wrap; gap: .35rem;
+}
+.dbl-source-toolbar:empty,
+.dbl-source-toolbar .dbl-source-actions:not(:has(button:not(:disabled))) { display: none; }
+.dbl-arrange-tools [hidden] { display: none; }
+.dbl-card.is-found { outline: 3px solid var(--interactive-accent); outline-offset: 2px; }
+
+/* Work in the original diagram. Schema actions appear only in edit mode. */
+.dbl-inline > .dbml-shell { height: 100%; border: 0; margin: 0; border-radius: 0; }
+.dbl-inline-tools { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; }
+.dbl-inline .dbml-toolbar > .dbl-status:empty { display: none; }
+.dbl-inline .dbml-card.is-found { outline: 3px solid var(--interactive-accent); outline-offset: 3px; }
+.dbl-inline .dbl-inspector { flex: none; max-height: 46%; overflow: auto; }
+.dbl-inline .dbml-card .dbml-card-head { position: relative; }
+.dbl-inline-canvas.dbml-is-editing .dbml-card .dbml-card-head { padding-inline-end: 28px; }
+.dbl-inline .dbml-card .dbml-add-column { position: absolute; inset-inline-end: 5px; top: 50%; transform: translateY(-50%); width: 20px; height: 20px; min-height: 0; padding: 0; line-height: 1; box-shadow: none; }
+.dbl-inline-canvas.dbml-is-editing .dbml-card.is-found { z-index: 5; }
+.dbl-inline .dbml-card .dbml-change-type { border: 0; background: transparent; color: var(--text-accent); box-shadow: none; font: inherit; font-size: 0.68rem; display: block; height: auto; min-height: 0; line-height: inherit; max-width: min(16rem, 260px); padding: 0 2px; overflow: hidden; min-width: 0; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.dbl-inline-canvas:not(.dbml-is-editing) :is(.dbml-add-column,.dbml-change-type,.dbl-port,.dbl-inline-tools .dbl-add,.dbl-inline-tools .dbl-delete),
+.dbl-inline-canvas.dbml-is-editing .dbml-row:has(.dbml-change-type) .dbml-read-type { display: none !important; }
+.dbl-inline .dbml-card .dbl-port { display: grid; place-items: center; flex: none; width: 15px; height: 15px; padding: 0; background: transparent; border: 0; box-shadow: none; touch-action: none; cursor: crosshair; }
+.dbml-wire-layer { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 20; overflow: visible; pointer-events: none; }
+.dbl-inline-canvas.dbml-is-editing .dbml-row:has(.dbl-port) { grid-template-columns: .7rem minmax(0,1fr) auto auto; }
+
+.dbl-inline > .dbl-add-table-dialog {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  display: none;
+  box-sizing: border-box;
+  width: min(460px, calc(100vw - 28px));
+  max-height: min(78vh, 720px);
+  height: max-content;
+  overflow: auto;
+  padding: 24px;
+  gap: 16px;
+  color: var(--text-normal);
+  background: var(--background-primary);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 12px;
+  box-shadow: 0 12px 65px #0007;
+}
+.dbl-inline > .dbl-add-table-dialog[open] { display: flex; }
+.dbl-add-table-dialog::backdrop { background: rgb(0 0 0 / .5); }
+.dbl-add-table-dialog .dbl-actions { flex-wrap: wrap; }
+
+.dbl-recovery-host { display: flex; flex-direction: column; }
+.dbl-recovery-host > .dbl-studio { flex: 1; }
+.dbl-draft-recovery { padding: 8px 12px; flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .55rem; background: var(--background-secondary); }
+.dbl-draft-recovery[hidden] { display: none !important; }
+.dbl-draft-notice { max-width: 78ch; }
+.dbl-draft-copy {
+  color: var(--text-normal); background: var(--background-primary); border: 1px solid var(--background-modifier-border);
+  border-radius: 12px; padding: 18px; width: min(720px,calc(100vw - 28px));
+}
+.dbl-draft-copy::backdrop { background: #0008; }
+.dbl-draft-copy textarea { display: block; width: 100%; height: 34vh; margin: 0 0 16px; font: var(--font-ui-small) var(--font-monospace); }
+
+/* Keyboard editing tools live below the header without covering the diagram. */
+.dbl-keyboard-link:not([hidden]) {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .45rem;
+  flex: none;
+  padding: .4rem .6rem;
+  background: var(--background-secondary);
+  border-block-end: 1px solid var(--background-modifier-border);
+}
+.dbl-keyboard-link > span { color: var(--text-muted); font-size: var(--font-ui-smaller); }
+.dbl-keyboard-link > select { min-width: 8rem; max-width: 100%; }
+.dbml-row.dbl-keyboard-from { outline: 1px solid var(--interactive-accent); }
+.dbml-card-head:focus-visible, .dbl-port:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: -2px;
+}
+.dbml-edge-label-info .dbml-edge-label-bg { pointer-events: all; }
+.dbml-edge-label-info:hover .dbml-edge-label,
+.dbml-edge-label-control:focus .dbml-edge-label { opacity: 1; }
+
+/* ── Lifecycle toolbar (R37) ─────────────────────────────────────────────
+   Left → right follows the work: Mode · Find · View · Arrange · Keep.
+   Quiet ghost buttons, one accent action at a time, labels collapse on narrow panes. */
+.dbml-toolbar {
+  --tb-h: 30px;
+  --tb-r: 8px;
+  --tb-hover: var(--background-modifier-hover);
+  --tb-line: var(--background-modifier-border);
+  --tb-accent: var(--interactive-accent);
+  --tb-accent-soft: color-mix(in srgb, var(--interactive-accent) 16%, transparent);
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  flex: none;
+  padding: 10px 12px 8px;
+  border-bottom: 1px solid var(--tb-line);
+  background: var(--background-primary);
+  max-height: 40%;
+  overflow: auto;
+}
+.dbml-toolbar > div:first-child { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+.dbml-title { flex: none; font-weight: 600; font-size: .95rem; letter-spacing: -.01em; color: var(--text-normal); }
+.dbml-meta {
+  min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  font-size: .75rem; color: var(--text-faint);
+}
+.dbml-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 4px; }
+.dbml-group { display: flex; align-items: center; gap: 2px; flex: none; }
+.dbml-group:empty { display: none; }
+.dbml-group:not(:empty) ~ .dbml-group:not(:empty)::before {
+  content: ""; width: 1px; height: 18px; margin-inline: 6px 4px; background: var(--tb-line);
+}
+.dbml-group.is-keep { margin-inline-start: auto; gap: 4px; }
+.dbml-group.is-keep::before { display: none; }
+
+/* Base button: ghost, icon + optional label. */
+.dbml-shell .dbml-tools button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  height: var(--tb-h); min-height: var(--tb-h); padding: 0 10px;
+  border: 0; border-radius: var(--tb-r); box-shadow: none; background: transparent;
+  color: var(--text-muted); font-size: .8rem; font-weight: 500; line-height: 1; white-space: nowrap;
+  cursor: pointer; transition: background-color .12s ease, color .12s ease, box-shadow .12s ease;
+}
+.dbml-shell .dbml-tools button.is-icon { width: var(--tb-h); padding: 0; }
+.dbml-shell .dbml-tools button:hover:not(:disabled) { background: var(--tb-hover); color: var(--text-normal); }
+.dbml-shell .dbml-tools button:active:not(:disabled) { transform: translateY(.5px); }
+.dbml-shell .dbml-tools button:focus-visible { outline: 2px solid var(--tb-accent); outline-offset: 1px; }
+.dbml-shell .dbml-tools button:disabled { opacity: .4; cursor: default; }
+.dbml-shell .dbml-tools button[hidden] { display: none; }
+.dbml-icon { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+
+/* Mode: Edit / DBML toggles and Add Table. */
+.dbml-shell .dbml-tools .dbml-mode-btn[aria-pressed="true"] { background: var(--tb-accent-soft); color: var(--text-accent); }
+.dbml-shell .dbml-tools .dbml-mode-btn[aria-pressed="true"]:hover:not(:disabled) { background: color-mix(in srgb, var(--interactive-accent) 24%, transparent); color: var(--text-accent); }
+.dbml-shell .dbml-tools .dbl-add { color: var(--text-accent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--interactive-accent) 45%, transparent); }
+.dbl-inline-tools { gap: 2px; }
+.dbl-source-toolbar { display: inline-flex; gap: 2px; }
+.dbl-source-toolbar .dbl-source-actions { gap: 2px; }
+.dbml-shell .dbml-tools .dbl-source-actions .mod-cta { background: var(--tb-accent); color: var(--text-on-accent); }
+
+/* Find: one pill with inline actions. */
+.dbml-search {
+  display: flex; align-items: center; gap: 2px; height: var(--tb-h);
+  padding-inline: 8px 2px; border-radius: var(--tb-r);
+  background: var(--background-secondary); box-shadow: inset 0 0 0 1px var(--tb-line);
+  color: var(--text-faint); transition: box-shadow .12s ease;
+}
+.dbml-search:focus-within { box-shadow: inset 0 0 0 1px var(--tb-accent), 0 0 0 3px var(--tb-accent-soft); color: var(--text-muted); }
+.dbml-shell .dbml-search input.dbl-table-search {
+  width: clamp(7rem, 14vw, 12rem); height: 100%; min-height: 0; padding: 0 4px;
+  border: 0; background: transparent; box-shadow: none; font-size: .8rem; color: var(--text-normal);
+}
+.dbml-shell .dbml-search input.dbl-table-search:focus { box-shadow: none; outline: 0; }
+.dbml-shell .dbml-tools .dbml-search button { --tb-h: 26px; border-radius: 6px; }
+
+/* View: zoom segment. */
+.dbml-segment { display: inline-flex; align-items: center; padding: 2px; gap: 0; border-radius: calc(var(--tb-r) + 1px); background: var(--background-secondary); }
+.dbml-shell .dbml-tools .dbml-segment button { --tb-h: 26px; border-radius: 6px; }
+.dbml-shell .dbml-tools .dbml-zoom-level { min-width: 3.4em; padding: 0 4px; font-variant-numeric: tabular-nums; font-size: .75rem; }
+.dbml-shell .dbml-tools button[aria-pressed="true"] { background: var(--tb-accent-soft); color: var(--text-accent); }
+
+/* Arrange: Beautiful carries the only colored icon. */
+.dbml-shell .dbml-tools .dbml-beautiful-btn .dbml-icon { color: #8b5cf6; }
+.dbml-shell .dbml-tools .dbml-beautiful-btn:disabled { opacity: 1; color: var(--text-normal); }
+.dbml-shell .dbml-tools .dbml-beautiful-btn:disabled .dbml-icon { animation: dbml-spin 1.2s linear infinite; }
+.dbml-shell .dbml-tools .dbml-undo-btn:not(:disabled), .dbml-shell .dbml-tools .dbml-redo-btn:not(:disabled) { color: var(--text-accent); }
+@keyframes dbml-spin { to { transform: rotate(360deg); } }
+
+/* Keep: Copy is quiet; Save shows the layout lifecycle. */
+.dbml-shell .dbml-tools button.is-done { color: var(--color-green, #22c55e); }
+.dbml-shell .dbml-tools .dbml-save-btn { position: relative; box-shadow: inset 0 0 0 1px var(--tb-line); color: var(--text-muted); }
+.dbml-shell .dbml-tools .dbml-save-btn[data-state="dirty"] { background: var(--tb-accent); color: var(--text-on-accent); box-shadow: none; }
+.dbml-shell .dbml-tools .dbml-save-btn[data-state="dirty"]:hover:not(:disabled) { background: var(--interactive-accent-hover); color: var(--text-on-accent); }
+.dbml-shell .dbml-tools .dbml-save-btn[data-state="dirty"]::after {
+  content: ""; position: absolute; top: 4px; inset-inline-end: 4px; width: 6px; height: 6px; border-radius: 50%;
+  background: var(--text-on-accent); opacity: .85; animation: dbml-pulse 1.8s ease-in-out infinite;
+}
+.dbml-shell .dbml-tools .dbml-save-btn[data-state="saving"] { opacity: .7; }
+.dbml-shell .dbml-tools .dbml-save-btn[data-state="saved"] { color: var(--color-green, #22c55e); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-green, #22c55e) 45%, transparent); }
+@keyframes dbml-pulse { 50% { opacity: .25; } }
+
+/* Status lines under the tools stay compact. */
+.dbml-toolbar > .dbl-status { font-size: .72rem; color: var(--text-faint); }
+.dbml-toolbar > .dbl-status:empty { display: none; }
+
+/* Narrow panes: keep icons, drop secondary labels. */
+@container (max-width: 1000px) {
+  .dbml-group.is-arrange .dbml-btn-label, .dbml-group.is-history .dbml-btn-label { display: none; }
+  .dbml-group.is-arrange button, .dbml-group.is-history button { width: var(--tb-h); padding: 0 !important; }
+}
+@container (max-width: 760px) {
+  .dbml-group.is-keep .dbml-btn-label { display: none; }
+  .dbml-group.is-keep button { width: var(--tb-h); padding: 0 !important; }
+  .dbml-meta { display: none; }
+}
+@container (max-width: 460px) {
+  .dbml-group.is-mode .dbml-btn-label { display: none; }
+  .dbml-group.is-keep { margin-inline-start: 0; }
+  .dbml-search { flex: 1 1 100%; }
+  .dbml-shell .dbml-search input.dbl-table-search { width: 100%; flex: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dbml-shell .dbml-tools button, .dbml-search { transition: none; }
+  .dbml-save-btn::after, .dbml-beautiful-btn .dbml-icon { animation: none !important; }
+}
+
+/* ── R38 editing flows ───────────────────────────────────────────────────
+   Add Column / Change Type: popover beside the card (not a full-width form).
+   Add Table: compact modal with starting columns. Both show the DBML they will write. */
+.dbl-inline-canvas.dbml-shell { position: relative; }
+.dbl-inline-canvas > .dbl-inspector:not([hidden]) {
+  position: absolute; z-index: 30; top: 64px; right: 12px;
+  width: min(340px, calc(100% - 16px)); max-height: min(72%, 520px);
+  padding: 14px; gap: 12px; overflow: auto;
+  background: var(--background-primary); border: 1px solid var(--background-modifier-border); border-radius: 12px;
+  box-shadow: 0 18px 48px rgb(0 0 0 / .32), 0 2px 6px rgb(0 0 0 / .18);
+  transform-origin: left top; animation: dbl-pop .18s cubic-bezier(.2,.8,.2,1);
+}
+.dbl-inline-canvas > .dbl-inspector[data-side="left"] { transform-origin: right top; animation-name: dbl-pop-left; }
+.dbl-inline-canvas > .dbl-inspector[data-side="below"] { transform-origin: top center; animation-name: dbl-pop-below; }
+@keyframes dbl-pop { from { opacity: 0; transform: translateX(-6px) scale(.97); } }
+@keyframes dbl-pop-left { from { opacity: 0; transform: translateX(6px) scale(.97); } }
+@keyframes dbl-pop-below { from { opacity: 0; transform: translateY(-6px) scale(.97); } }
+
+.dbl-pop-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.dbl-pop-head > div { display: grid; gap: 2px; min-width: 0; }
+.dbl-inspector .dbl-pop-head h3 { font-size: .9rem; font-weight: 600; line-height: 1.3; }
+.dbl-pop-context { font: .75rem/1.35 var(--font-monospace); color: var(--text-faint); overflow-wrap: anywhere; }
+.dbl-inspector button.dbl-pop-close {
+  flex: none; width: 26px; height: 26px; min-height: 0; padding: 0; border-radius: 6px;
+  background: transparent; box-shadow: none; color: var(--text-faint); font-size: 1rem; line-height: 1;
+}
+.dbl-inspector button.dbl-pop-close:hover { background: var(--background-modifier-hover); color: var(--text-normal); }
+
+.dbl-pop-form { display: grid; gap: 10px; }
+.dbl-inspector .dbl-pop-form label { margin: 0; gap: 4px; }
+.dbl-inspector .dbl-pop-form label[hidden] { display: none; }
+.dbl-inspector .dbl-pop-form label > span, .dbl-pop-caption { font-size: .72rem; color: var(--text-muted); }
+.dbl-inspector .dbl-pop-form :is(input, select) { height: 32px; border-radius: 7px; font-size: .82rem; }
+.dbl-pop-pair { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 8px; }
+.dbl-pop-pair:has(> label:only-child) { grid-template-columns: 1fr; }
+
+.dbl-inspector .dbl-choices { gap: 4px; }
+.dbl-inspector .dbl-choices button {
+  height: 24px; min-height: 0; padding: 0 8px; border-radius: 999px; box-shadow: none;
+  font: 11.5px/1 var(--font-monospace); color: var(--text-muted); background: var(--background-secondary);
+  transition: background-color .12s ease, color .12s ease;
+}
+.dbl-inspector .dbl-choices button[aria-pressed="true"] {
+  color: var(--text-accent); background: color-mix(in srgb, var(--interactive-accent) 18%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--interactive-accent) 45%, transparent);
+}
+
+.dbl-inspector pre.dbl-live {
+  margin: 0; padding: 8px 10px; border-radius: 8px; min-height: 0;
+  font: 12px/1.5 var(--font-monospace); white-space: pre-wrap; overflow-wrap: anywhere;
+  background: var(--background-secondary); color: var(--text-muted);
+}
+.dbl-inspector pre.dbl-live:empty { display: none; }
+.dbl-inspector pre.dbl-live[data-tone="ok"] { color: var(--color-green, #4ade80); }
+.dbl-inspector pre.dbl-live[data-tone="idle"] { color: var(--text-faint); }
+.dbl-inspector pre.dbl-live[data-tone="hint"] {
+  font-family: var(--font-interface); color: var(--text-warning, #e0a83a);
+  background: color-mix(in srgb, var(--text-warning, #e0a83a) 10%, transparent);
+}
+.dbl-inspector :is(.dbl-pop-form, .dbl-col-row) :is(input, select) {
+  box-sizing: border-box; padding: 0 9px; color: var(--text-normal);
+  background: var(--background-modifier-form-field, var(--background-secondary));
+  border: 1px solid var(--background-modifier-border); box-shadow: none;
+}
+.dbl-inspector :is(.dbl-pop-form, .dbl-col-row) :is(input, select):focus {
+  border-color: var(--interactive-accent); outline: 0;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--interactive-accent) 22%, transparent);
+}
+
+.dbl-inspector .dbl-actions { border-top: 0; padding-top: 2px; gap: 6px; align-items: center; }
+/* Keep Cancel / Add Column visible while the form scrolls inside a short popover. */
+.dbl-inline-canvas > .dbl-inspector:not([hidden]) .dbl-actions {
+  position: sticky; bottom: -14px; z-index: 1; margin: 0 -14px -14px; padding: 8px 14px 14px;
+  background: var(--background-primary);
+}
+.dbl-inspector .dbl-actions button { height: 30px; min-height: 0; padding: 0 12px; border-radius: 7px; font-size: .8rem; }
+.dbl-inspector .dbl-actions .dbl-review { background: transparent; box-shadow: none; color: var(--text-muted); padding: 0 6px; }
+.dbl-inspector .dbl-actions .dbl-review:hover { color: var(--text-normal); background: var(--background-modifier-hover); }
+.dbl-inspector .dbl-actions .mod-cta.is-busy { opacity: .7; cursor: progress; }
+
+/* Add Table modal: name, then starting columns. */
+.dbl-inline > .dbl-add-table-dialog { width: min(480px, calc(100vw - 28px)); padding: 18px; gap: 14px; }
+.dbl-col-rows { display: grid; gap: 6px; }
+.dbl-col-row { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) 28px; gap: 6px; align-items: center; }
+.dbl-col-row.is-fixed {
+  height: 32px; padding: 0 10px; border-radius: 7px; background: var(--background-secondary);
+  font: .8rem var(--font-monospace); color: var(--text-muted);
+}
+.dbl-col-row.is-fixed em { font-style: normal; font-size: .68rem; font-weight: 600; color: var(--text-warning); justify-self: end; }
+.dbl-inspector button.dbl-row-remove { width: 28px; height: 28px; min-height: 0; padding: 0; background: transparent; box-shadow: none; color: var(--text-faint); }
+.dbl-inspector button.dbl-row-remove:hover { color: var(--text-error); background: var(--background-modifier-hover); }
+.dbl-inspector button.dbl-add-row {
+  justify-self: start; height: 28px; min-height: 0; padding: 0 8px; border-radius: 7px;
+  background: transparent; box-shadow: none; color: var(--text-accent); font-size: .78rem;
+}
+.dbl-inspector button.dbl-add-row:hover { background: color-mix(in srgb, var(--interactive-accent) 14%, transparent); }
+
+/* Card: "+ Add column" as the last row in edit mode (DOM stays in the header for Tab order). */
+.dbl-inline-canvas.dbml-is-editing .dbml-card { padding-bottom: 28px; }
+.dbl-inline-canvas.dbml-is-editing .dbml-card .dbml-card-head { position: static; padding-inline-end: revert; }
+.dbl-inline .dbml-card button.dbml-add-column {
+  position: absolute; left: 0; right: 0; bottom: 0; top: auto; transform: none;
+  display: flex; align-items: center; gap: 6px; width: auto; height: 28px; padding: 0 12px;
+  border: 0; border-top: 1px dashed var(--background-modifier-border); border-radius: 0 0 8px 8px;
+  background: transparent; box-shadow: none; color: var(--text-faint);
+  font: 500 .72rem var(--font-interface); cursor: pointer;
+}
+.dbl-inline .dbml-card button.dbml-add-column .dbml-icon { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.dbl-inline .dbml-card button.dbml-add-column:hover:not(:disabled),
+.dbl-inline .dbml-card button.dbml-add-column:focus-visible { color: var(--text-accent); background: color-mix(in srgb, var(--interactive-accent) 12%, transparent); }
+
+@media (prefers-reduced-motion: reduce) {
+  .dbl-inline-canvas > .dbl-inspector:not([hidden]) { animation: none; }
+}
+
+/* R39: editable primary-key row in Add Table. */
+.dbl-col-row.is-key { position: relative; }
+.dbl-col-row.is-key em {
+  font-style: normal; font-size: .68rem; font-weight: 600; color: var(--text-warning);
+  justify-self: center; cursor: help;
+}
+.dbl-col-row.is-key input { border-color: color-mix(in srgb, var(--text-warning, #e0a83a) 35%, var(--background-modifier-border)) !important; }
+
+/* R41: hub edges (e.g. Users referenced by most tables) recede until the hub or a child is in focus. */
+.dbml-edge.is-hub { opacity: .28; stroke-width: 1.2; }
+.dbml-crows.is-hub, .dbml-onebar.is-hub { opacity: .35; }
+.dbml-edge-label-control.is-hub, .dbml-edge-label-info.is-hub { opacity: .35; }
+.dbml-edge-label-control.is-hub:is(:hover, :focus-visible) { opacity: 1; }
+
+/* R42 flow overlay, as dbdiagram does it: dots travel along the highlighted relationships on a
+   small SVG clipped to the screen (max 16 paths), so the repaint stays small. */
+/* R45: never promote (translateZ/contain) this layer: it sits under the cards, so Chromium then
+   promoted every overlapping card plus a world-sized squashing layer (30 layers, ~628 Mpx). */
+.dbml-flow-layer { position: absolute; z-index: 1; overflow: hidden; pointer-events: none; }
+.dbml-flow-dots {
+  fill: none; stroke: #dbeafe; stroke-width: 3.4; stroke-linecap: round;
+  stroke-dasharray: 0.1 22; animation: dbml-flow-dots 1100ms linear infinite; /* keep = FLOW_PERIOD */
+}
+@keyframes dbml-flow-dots { to { stroke-dashoffset: 22.1; } }
+.dbml-row.is-flow-key { background: color-mix(in srgb, #3b82f6 18%, transparent); }
+.dbml-row.is-new { background: color-mix(in srgb, var(--interactive-accent, #7c3aed) 22%, transparent); }
+@media (prefers-reduced-motion: reduce) {
+  .dbml-flow-layer { display: none !important; }
+  .dbml-edge.is-flowing { stroke-dasharray: 4 4; }
+}
+
+/* R48: DBML find bar, go-to-table, picked-table band, code→canvas cursor marker. */
+.dbl-code:not([hidden]) { grid-template-rows: auto auto minmax(0,1fr) auto; }
+.dbl-code-find {
+  display: flex; align-items: center; gap: 4px; padding: 6px 8px;
+  border-bottom: 1px solid var(--background-modifier-border); background: var(--background-secondary);
+}
+.dbl-code-find select { flex: 0 1 38%; min-width: 0; font-size: var(--font-ui-smaller); }
+.dbl-code-find input[type=search] { flex: 1 1 auto; min-width: 0; font-size: var(--font-ui-smaller); }
+.dbl-code-find button { flex: none; padding: 0 7px; min-height: 0; height: 26px; box-shadow: none; font-size: var(--font-ui-smaller); }
+.dbl-find-count { flex: none; min-width: 3.6em; text-align: right; white-space: nowrap; color: var(--text-muted); font-size: var(--font-ui-smaller); }
+.dbl-find-count:empty { min-width: 0; }
+.dbl-source { position: relative; overflow: hidden; }
+.dbl-source textarea { position: relative; z-index: 1; }
+.dbl-source-mark {
+  position: absolute; right: 0; z-index: 0; pointer-events: none; display: block;
+  background: color-mix(in srgb, var(--interactive-accent) 13%, transparent);
+  box-shadow: inset 2px 0 var(--interactive-accent);
+}
+.dbl-source-mark[data-kind=hit] { background: color-mix(in srgb, var(--text-highlight-bg, rgba(250,204,21,.4)) 100%, transparent); box-shadow: none; }
+.dbl-source-mark[hidden] { display: none; }
+.dbl-inline .dbml-card.is-source-cursor { outline: 2px dashed var(--interactive-accent); outline-offset: 3px; }
+
+/* R49: narrow pane. The pane's implicit grid column took the header's min-content width, so the
+   code overflowed the pane and (with the R48 textarea z-index) painted over the canvas. */
+.dbl-code:not([hidden]) { grid-template-columns: minmax(0,1fr); overflow: hidden; min-width: 0; }
+.dbl-code-head { min-width: 0; flex-wrap: wrap; row-gap: 6px; }
+.dbl-code-head strong { white-space: nowrap; }
+.dbl-code-head .dbl-source-actions { flex-wrap: wrap; min-width: 0; }
+.dbl-source { isolation: isolate; }
+
+/* Remove Relationship: floats over the diagram, only in Edit Schema mode, only while a line is selected. */
+.dbml-unlink-btn { display: none; }
+.dbml-is-editing .dbml-unlink-btn:not([hidden]) {
+  display: inline-flex; align-items: center; position: absolute; top: 10px; left: 50%; transform: translateX(-50%); z-index: 5;
+  color: var(--text-error); border: 1px solid color-mix(in srgb, var(--text-error) 45%, transparent);
+  background: var(--background-primary); box-shadow: var(--shadow-s); border-radius: var(--radius-m);
+  font-size: var(--font-ui-small); padding: 2px 12px; height: 28px; width: auto;
+}
+.dbml-is-editing .dbml-unlink-btn:hover { background: color-mix(in srgb, var(--text-error) 12%, var(--background-primary)); }
+
+/* Preferences only: do not affect the diagram canvas or Create DBML modal. */
+.dbl-settings { display: grid; gap: 14px; max-width: 760px; }
+.dbl-settings-header, .dbl-settings-card, .dbl-settings-footer {
+  min-width: 0; border: 1px solid var(--background-modifier-border); border-radius: 12px;
+}
+.dbl-settings-header {
+  padding: 16px 18px; background: var(--background-secondary);
+  border-inline-start: 4px solid var(--interactive-accent);
+}
+.dbl-settings-kicker { color: var(--text-muted); font-size: .72em; font-weight: 650; letter-spacing: .09em; }
+.dbl-settings h2, .dbl-settings h3, .dbl-settings p { margin: 0; }
+.dbl-settings h2 { margin-block: 3px 4px; }
+.dbl-settings p, .dbl-settings small { color: var(--text-muted); line-height: 1.5; }
+.dbl-settings-card { display: grid; gap: 9px; padding: 14px 16px; }
+.dbl-settings-folder-state, .dbl-settings-folder-actions, .dbl-settings-footer {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px;
+}
+.dbl-settings-folder-state {
+  padding: 8px 10px; border-radius: 7px; background: var(--background-secondary);
+  align-items: baseline; overflow-wrap: anywhere;
+}
+.dbl-settings-pending { color: var(--text-muted); font-size: .88em; }
+.dbl-settings-folder-actions input { flex: 1 1 15rem; min-width: 0; width: 100%; }
+.dbl-settings .dbl-folders:not([hidden]) { display: grid; gap: 4px; border: 1px solid var(--background-modifier-border); padding: 5px; border-radius: 8px; }
+.dbl-settings .dbl-folders button { box-shadow: none; }
+.dbl-settings .dbl-folders button[aria-pressed="true"] { border-inline-start: 3px solid var(--interactive-accent); }
+.dbl-settings-row { display: flex; flex-wrap: wrap; align-items: center; gap: 7px 14px; padding-block: 9px; border-bottom: 1px solid var(--background-modifier-border); }
+.dbl-settings-row span { flex: 1 1 13rem; min-width: 0; }
+.dbl-settings-row small { display: block; }
+.dbl-settings-row select { width: 12rem; max-width: 100%; }
+.dbl-settings-footer { justify-content: space-between; padding: 8px 12px; background: var(--background-secondary); }
+.dbl-settings-footer [role="status"] { color: var(--text-muted); font-size: .88em; }
+.dbl-settings-footer button { min-width: 5.5rem; }
+.dbl-settings :is(button, input, select):focus-visible { outline: 2px solid var(--interactive-accent); outline-offset: 2px; }
+
+/* Import / Export dialog (1.2.3 UI): tabs → format cards → destination → result → actions. */
+.modal.dbl-transfer-modal { width: min(42rem, 94vw); max-width: 94vw; }
+.dbl-transfer {
+  display: flex; flex-direction: column; gap: 14px; max-height: min(78vh, 52rem); overflow-y: auto;
+  font-family: var(--font-interface); font-size: var(--font-ui-small); color: var(--text-normal);
+}
+.dbl-transfer * { box-sizing: border-box; }
+.dbl-transfer [hidden] { display: none !important; }
+.dbl-transfer-head h3 { margin: 0; font-size: var(--font-ui-large); font-weight: var(--font-bold, 700); }
+.dbl-transfer-head p { margin: 4px 0 0; color: var(--text-muted); }
+
+.dbl-transfer fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+.dbl-transfer .dbl-choice { position: relative; cursor: pointer; }
+/* The radio covers its card: the card is the hit target, the native input keeps keyboard and a11y. */
+.dbl-transfer .dbl-choice input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: inherit; }
+.dbl-transfer fieldset:disabled .dbl-choice { cursor: default; opacity: .6; }
+
+.dbl-transfer-tabs {
+  display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; padding: 4px;
+  border-radius: 10px; background: var(--background-modifier-hover);
+}
+.dbl-transfer-tabs .dbl-choice {
+  display: flex; justify-content: center; padding: 7px 10px; border-radius: 7px;
+  color: var(--text-muted); transition: background-color .12s, color .12s;
+}
+.dbl-transfer-tabs .dbl-choice:hover { color: var(--text-normal); }
+.dbl-transfer-tabs .dbl-choice:has(input:checked) {
+  background: var(--background-primary); color: var(--text-normal); box-shadow: 0 1px 3px #0003;
+}
+.dbl-transfer-tabs strong { font-weight: var(--font-semibold, 600); }
+
+.dbl-transfer-section {
+  display: grid; gap: 8px; padding: 12px; border: 1px solid var(--background-modifier-border);
+  border-radius: 10px; background: var(--background-secondary);
+}
+.dbl-transfer-section h4, .dbl-transfer-label {
+  margin: 0; font-size: var(--font-ui-smaller); font-weight: var(--font-semibold, 600);
+  letter-spacing: .04em; text-transform: uppercase; color: var(--text-faint);
+}
+.dbl-transfer-formats { display: grid; grid-template-columns: repeat(auto-fit, minmax(6.4rem, 1fr)); gap: 6px; }
+.dbl-transfer-formats .dbl-choice {
+  display: grid; gap: 2px; align-content: start; min-height: 4.1rem; padding: 8px 10px;
+  border: 1px solid var(--background-modifier-border); border-radius: 8px; background: var(--background-primary);
+  transition: border-color .12s, box-shadow .12s;
+}
+.dbl-transfer-formats .dbl-choice:hover { border-color: var(--interactive-accent-hover, var(--interactive-accent)); }
+.dbl-transfer-formats .dbl-choice:has(input:checked) {
+  border-color: var(--interactive-accent); box-shadow: inset 0 0 0 1px var(--interactive-accent);
+  background: color-mix(in srgb, var(--interactive-accent) 9%, var(--background-primary));
+}
+.dbl-transfer-formats strong { font-size: var(--font-ui-small); }
+.dbl-transfer-formats code { justify-self: start; padding: 0 4px; border-radius: 4px; font-size: 11px; color: var(--text-accent); background: var(--background-modifier-hover); }
+.dbl-transfer-formats small { color: var(--text-muted); font-size: 11px; }
+.dbl-transfer .dbl-choice:has(input:focus-visible) { outline: 2px solid var(--interactive-accent); outline-offset: 2px; }
+.dbl-transfer-help { margin: 0; color: var(--text-muted); line-height: 1.45; }
+
+.dbl-transfer-drop {
+  position: relative; display: grid; gap: 2px; padding: 12px; text-align: center; cursor: pointer;
+  border: 1.5px dashed var(--background-modifier-border-hover, var(--background-modifier-border)); border-radius: 8px;
+  background: var(--background-primary);
+}
+.dbl-transfer-drop:hover, .dbl-transfer-drop:has(input:focus-visible) { border-color: var(--interactive-accent); }
+.dbl-transfer-drop input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.dbl-transfer-drop small { color: var(--text-muted); overflow-wrap: anywhere; }
+
+.dbl-transfer-folder-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.dbl-transfer-folder {
+  flex: 1 1 14rem; min-width: 0; padding: 6px 10px; border-radius: 6px; overflow-wrap: anywhere;
+  font-family: var(--font-monospace); font-size: 12px; background: var(--background-primary);
+}
+.dbl-transfer-folder::before { content: "📁 "; }
+.dbl-transfer-picker { flex: none; }
+.dbl-transfer-picker[open] { display: grid; gap: 6px; flex-basis: 100%; }
+.dbl-transfer-picker[open] > summary { justify-self: start; }
+.dbl-transfer-picker > summary {
+  list-style: none; cursor: pointer; padding: 5px 10px; border-radius: 6px; font-size: var(--font-ui-smaller);
+  color: var(--text-accent); background: var(--background-modifier-hover);
+}
+.dbl-transfer-picker > summary::-webkit-details-marker { display: none; }
+.dbl-transfer-picker[open] > summary { color: var(--text-normal); }
+.dbl-transfer-picker > input { width: 100%; }
+.dbl-transfer .dbl-folders { display: grid; gap: 2px; max-height: 9rem; overflow: auto; padding: 4px; border: 1px solid var(--background-modifier-border); border-radius: 8px; background: var(--background-primary); }
+.dbl-transfer .dbl-folders button { box-shadow: none; background: transparent; font-size: var(--font-ui-smaller); }
+.dbl-transfer .dbl-folders button:hover { background: var(--background-modifier-hover); }
+.dbl-transfer .dbl-folders button[aria-pressed="true"] { border-inline-start: 3px solid var(--interactive-accent); }
+
+.dbl-transfer-name {
+  display: flex; align-items: stretch; border: 1px solid var(--background-modifier-border); border-radius: 6px;
+  background: var(--background-primary); overflow: hidden;
+}
+.dbl-transfer-name:focus-within { border-color: var(--interactive-accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--interactive-accent) 25%, transparent); }
+.dbl-transfer-name input { flex: 1; min-width: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+.dbl-transfer-name input:focus { box-shadow: none; }
+.dbl-transfer-name code {
+  display: flex; align-items: center; padding: 0 10px; font-size: 12px; color: var(--text-muted);
+  border-inline-start: 1px solid var(--background-modifier-border); background: var(--background-secondary);
+}
+.dbl-transfer output { font-family: var(--font-monospace); font-size: 11px; color: var(--text-faint); overflow-wrap: anywhere; }
+.dbl-transfer output[data-tone="error"] { color: var(--text-error); }
+
+.dbl-transfer-result { display: grid; gap: 8px; }
+.dbl-transfer-result:not(:has(> :not([hidden]):not(:empty))) { display: none; }
+.dbl-transfer-receipt:not(:empty) {
+  padding: 8px 10px; border-radius: 8px; border-inline-start: 3px solid var(--color-green, #16a34a);
+  background: color-mix(in srgb, var(--color-green, #16a34a) 10%, transparent);
+}
+.dbl-transfer-receipt p { margin: 4px 0 0; color: var(--text-warning); }
+.dbl-transfer-preview {
+  margin: 0; max-height: min(14rem, 32vh); overflow: auto; white-space: pre-wrap; user-select: text;
+  padding: 10px; border-radius: 8px; font-size: 12px; background: var(--code-background, var(--background-secondary));
+}
+.dbl-transfer-image {
+  display: block; width: 100%; max-height: min(18rem, 38vh); object-fit: contain; padding: 6px;
+  border: 1px solid var(--background-modifier-border); border-radius: 8px; background: #f8fafc;
+}
+
+.dbl-transfer-actions {
+  position: sticky; bottom: -1px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+  padding-top: 10px; border-top: 1px solid var(--background-modifier-border); background: var(--background-primary);
+}
+.dbl-transfer-spacer { flex: 1; }
+.dbl-transfer-actions [role="alert"]:not(:empty) { flex-basis: 100%; order: -1; }
+.dbl-transfer.is-busy .mod-cta { cursor: progress; }
+.dbl-transfer-colors { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.dbl-transfer-colors .dbl-choice { min-height: 0; grid-template-columns: auto 1fr; column-gap: 8px; }
+.dbl-transfer-colors .dbl-choice::before {
+  content: ""; grid-row: 1 / span 2; align-self: center; width: 26px; height: 18px; border-radius: 4px;
+  border: 1px solid #94a3b8; background: linear-gradient(#eef2ff 0 40%, #fff 40%);
+}
+.dbl-transfer-colors .dbl-choice[data-value="diagram"]::before {
+  background: linear-gradient(90deg, #4338ca 0 33%, #0f766e 33% 66%, #b45309 66%) top / 100% 40% no-repeat, #fff;
+}

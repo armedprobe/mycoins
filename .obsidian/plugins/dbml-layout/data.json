@@ -1,0 +1,45 @@
+{
+  "dbmlLayoutV1": {
+    "version": 1,
+    "files": {
+      "f:spec/7-schema.dbml": {
+        "t:[\"public\",\"portfolio\"]": {
+          "x": 1526,
+          "y": 351
+        },
+        "t:[\"public\",\"coinref\"]": {
+          "x": 449,
+          "y": 190
+        },
+        "t:[\"public\",\"curref\"]": {
+          "x": 431,
+          "y": 523
+        },
+        "t:[\"public\",\"purchase\"]": {
+          "x": 979,
+          "y": 762
+        },
+        "t:[\"public\",\"sale\"]": {
+          "x": 980,
+          "y": 221
+        },
+        "t:[\"public\",\"lotusage\"]": {
+          "x": 1527,
+          "y": 528
+        },
+        "t:[\"public\",\"fxrate\"]": {
+          "x": 39,
+          "y": 730
+        },
+        "t:[\"public\",\"quote\"]": {
+          "x": 24,
+          "y": 324
+        },
+        "t:[\"public\",\"setting\"]": {
+          "x": 1526,
+          "y": 750
+        }
+      }
+    }
+  }
+}
