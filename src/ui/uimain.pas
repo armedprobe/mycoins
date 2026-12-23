@@ -11,13 +11,15 @@ uses
   tyControls.Button, tyControls.ComboBox, tyControls.Panel,
   tyControls.TyLabel, tyControls.StatusBar, tyControls.Controller,
   tyControls.Types, tyControls.Dialogs,
-  UINumFmt, UIGrid, UIBuyForm, UISellForm,
-  CoreTypes, CoreApp, InfraCoinGecko, InfraNbrb;
+  UINumFmt, UIGrid, UIBuyForm, UISellForm, UICsvImportForm,
+  UICsvImportResult,
+  CoreTypes, CoreApp, CoreCsvImport, InfraCoinGecko, InfraNbrb;
 
 type
   TFormMain = class(TForm)
     actnList: TActionList;
     actOpenDb: TAction;
+    actImportCsv: TAction;
     actQuit: TAction;
     actBuy: TAction;
     actSell: TAction;
@@ -34,6 +36,7 @@ type
     mnuMain: TMainMenu;
     mnuFile: TMenuItem;
     mnuOpenDb: TMenuItem;
+    mnuImportCsv: TMenuItem;
     mnuFileSep: TMenuItem;
     mnuQuit: TMenuItem;
     mnuService: TMenuItem;
@@ -61,6 +64,7 @@ type
     procedure ActionsUpdate(AAction: TBasicAction; var Handled: Boolean);
     procedure NotImplemented(Sender: TObject);
     procedure actEditExecute(Sender: TObject);
+    procedure actImportCsvExecute(Sender: TObject);
     procedure actBuyExecute(Sender: TObject);
     procedure actSellExecute(Sender: TObject);
     procedure actDeleteExecute(Sender: TObject);
@@ -142,6 +146,8 @@ resourcestring
   rsNo = 'Нет';
   rsMonitorAtFormat = '--monitor-at: ожидается X,Y, получено "%s"';
   rsMonitorAtOutside = '--monitor-at: точка %d,%d вне мониторов';
+  rsCsvOpenTitle = 'Выбор CSV-файла';
+  rsCsvFilter = 'CSV-файлы (*.csv)|*.csv';
 
 {$R *.lfm}
 
@@ -379,6 +385,30 @@ begin
   else
     Saved := EditSell(Self, FApp, Op, nil, ResolveDefaultPortfolioID);
   if Saved then
+    Reload;
+end;
+
+procedure TFormMain.actImportCsvExecute(Sender: TObject);
+var
+  Dlg: TOpenDialog;
+  Path: string;
+  Res: TCsvImportResult;
+begin
+  Dlg := TOpenDialog.Create(Self);
+  try
+    Dlg.Title := rsCsvOpenTitle;
+    Dlg.Filter := rsCsvFilter;
+    Dlg.Options := Dlg.Options + [ofFileMustExist];
+    if not Dlg.Execute then
+      Exit;
+    Path := Dlg.FileName;
+  finally
+    Dlg.Free;
+  end;
+  if not RunCsvImportDialog(Self, FApp, Path, Res) then
+    Exit;
+  ShowCsvImportResult(Self, Res);
+  if Res.Outcome = cioDone then
     Reload;
 end;
 

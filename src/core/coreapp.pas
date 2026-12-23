@@ -8,7 +8,7 @@ unit CoreApp;
 interface
 
 uses
-  Classes, SysUtils, DateUtils, CoreTypes, CoreStore, CoreCalc;
+  Classes, SysUtils, DateUtils, CoreTypes, CoreStore, CoreCalc, CoreCsvImport;
 
 type
   TCoreApp = class
@@ -66,6 +66,10 @@ type
     procedure SetFxRate(const ACurID, ABaseCurID: string; ARate: Int64);
     function GetLastFxFetchedAt: string;
     procedure ImportCoins(const ACoins: TCoinRefs);
+
+    { Импорт сделок из CSV (раздел 5 ТЗ): шаги 7–8 и запись файла ошибок. }
+    procedure ImportCsv(const APath: string; APortfolioID: Int64;
+      out AResult: TCsvImportResult);
   end;
 
 implementation
@@ -99,6 +103,8 @@ resourcestring
   rsSaleDateRequired = 'Не указана дата продажи';
   rsDeductDuplicate = 'Партия указана в списании дважды';
   rsBadDateTime = 'Неверная дата и время операции';
+  rsCsvPortfolioRequired = 'Выберите портфель для импорта';
+  rsCsvInsufficientBalance = 'недостаточно остатка: не хватает %s';
 
 { TCoreApp }
 
@@ -625,6 +631,359 @@ end;
 procedure TCoreApp.ImportCoins(const ACoins: TCoinRefs);
 begin
   FStore.ImportCoins(ACoins);
+end;
+
+{ Импорт CSV: шаги 7–8 раздела 5 ТЗ. }
+
+type
+  TImportLot = record
+    PurchaseID: Int64;
+    CoinID: string;
+    OccurredOn: string;
+    AvailableQty: Int64;
+  end;
+  TImportLots = array of TImportLot;
+
+procedure DeleteFailedFile(const APath: string);
+var
+  P: string;
+begin
+  P := CsvFailedPath(APath);
+  if FileExists(P) then
+    DeleteFile(P);
+end;
+
+procedure SortImportLots(var ALots: TImportLots);
+var
+  I, J: Integer;
+  Tmp: TImportLot;
+begin
+  for I := 1 to High(ALots) do
+  begin
+    Tmp := ALots[I];
+    J := I - 1;
+    while (J >= 0) and ((ALots[J].OccurredOn > Tmp.OccurredOn)
+      or ((ALots[J].OccurredOn = Tmp.OccurredOn)
+      and (ALots[J].PurchaseID > Tmp.PurchaseID))) do
+    begin
+      ALots[J + 1] := ALots[J];
+      Dec(J);
+    end;
+    ALots[J + 1] := Tmp;
+  end;
+end;
+
+procedure InsertImportLot(var ALots: TImportLots; const ALot: TImportLot);
+var
+  I: Integer;
+begin
+  I := Length(ALots);
+  SetLength(ALots, I + 1);
+  while (I > 0) and ((ALots[I - 1].OccurredOn > ALot.OccurredOn)
+    or ((ALots[I - 1].OccurredOn = ALot.OccurredOn)
+    and (ALots[I - 1].PurchaseID > ALot.PurchaseID))) do
+  begin
+    ALots[I] := ALots[I - 1];
+    Dec(I);
+  end;
+  ALots[I] := ALot;
+end;
+
+procedure LoadImportLots(const APurchases: TPurchases;
+  const AUsages: TLotUsages; APortfolioID: Int64; out ALots: TImportLots);
+var
+  I, J: Integer;
+  P: TPurchase;
+  Used: Int64;
+  Lot: TImportLot;
+begin
+  ALots := nil;
+  for I := 0 to High(APurchases) do
+  begin
+    P := APurchases[I];
+    if (P.PortfolioID <> APortfolioID) or (P.BaseCurID <> DefaultBaseCur) then
+      Continue;
+    Used := 0;
+    for J := 0 to High(AUsages) do
+      if AUsages[J].PurchaseID = P.ID then
+        Inc(Used, AUsages[J].Qty);
+    if P.Qty - Used <= 0 then
+      Continue;
+    Lot.PurchaseID := P.ID;
+    Lot.CoinID := P.CoinID;
+    Lot.OccurredOn := P.OccurredOn;
+    Lot.AvailableQty := P.Qty - Used;
+    SetLength(ALots, Length(ALots) + 1);
+    ALots[High(ALots)] := Lot;
+  end;
+  SortImportLots(ALots);
+end;
+
+function CsvRowBefore(const A, B: TCsvParsedRow): Boolean;
+begin
+  if A.OccurredOn <> B.OccurredOn then
+    Result := A.OccurredOn < B.OccurredOn
+  else if A.Kind <> B.Kind then
+    Result := Ord(A.Kind) < Ord(B.Kind)
+  else
+    Result := A.FileIndex < B.FileIndex;
+end;
+
+procedure SortCsvRowsForImport(var ARows: TCsvParsedRows);
+var
+  I, J: Integer;
+  Tmp: TCsvParsedRow;
+begin
+  for I := 1 to High(ARows) do
+  begin
+    Tmp := ARows[I];
+    J := I - 1;
+    while (J >= 0) and CsvRowBefore(Tmp, ARows[J]) do
+    begin
+      ARows[J + 1] := ARows[J];
+      Dec(J);
+    end;
+    ARows[J + 1] := Tmp;
+  end;
+end;
+
+procedure SortCsvIssues(var AIssues: TCsvImportIssues);
+var
+  I, J: Integer;
+  Tmp: TCsvImportIssue;
+begin
+  for I := 1 to High(AIssues) do
+  begin
+    Tmp := AIssues[I];
+    J := I - 1;
+    while (J >= 0) and (Tmp.LineNo < AIssues[J].LineNo) do
+    begin
+      AIssues[J + 1] := AIssues[J];
+      Dec(J);
+    end;
+    AIssues[J + 1] := Tmp;
+  end;
+end;
+
+procedure TCoreApp.ImportCsv(const APath: string; APortfolioID: Int64;
+  out AResult: TCsvImportResult);
+var
+  ParseRes: TCsvParseResult;
+  Port: TPortfolio;
+  Coins: TCoinRefs;
+  Rows: TCsvParsedRows;
+  Issues: TCsvImportIssues;
+  I, J, PurchaseCount, SaleCount: Integer;
+  Row: TCsvParsedRow;
+  P: TPurchase;
+  S: TSale;
+  Picks: TLotPicks;
+  PickLotIdx: array of Integer;
+  Usages: TLotUsages;
+  Lots: TImportLots;
+  AllPurchases: TPurchases;
+  AllUsages: TLotUsages;
+  Lot: TImportLot;
+  Remaining, Take, Shortage: Int64;
+  Text: string;
+
+  procedure SetDbError(const AMsg: string);
+  begin
+    AResult := Default(TCsvImportResult);
+    AResult.Outcome := cioDbError;
+    AResult.Message := AMsg;
+    DeleteFailedFile(APath);
+  end;
+
+begin
+  AResult := Default(TCsvImportResult);
+  if APortfolioID = 0 then
+  begin
+    AResult.Outcome := cioNotStarted;
+    AResult.Message := rsCsvPortfolioRequired;
+    Exit;
+  end;
+
+  Coins := nil;
+  try
+    if not FStore.GetPortfolio(APortfolioID, Port) then
+    begin
+      AResult.Outcome := cioNotStarted;
+      AResult.Message := rsPortfolioNotFound;
+      Exit;
+    end;
+    Coins := FStore.ListCoins;
+  except
+    on E: Exception do
+    begin
+      SetDbError(E.Message);
+      Exit;
+    end;
+  end;
+
+  ParseRes := ParseCsvImportFile(APath, Coins);
+  if ParseRes.Status = cpsFileRefused then
+  begin
+    AResult.Outcome := cioFileRefused;
+    AResult.RefusalCode := ParseRes.RefusalCode;
+    AResult.Message := ParseRes.RefusalText;
+    DeleteFailedFile(APath);
+    Exit;
+  end;
+
+  Rows := Copy(ParseRes.Rows, 0, Length(ParseRes.Rows));
+  SortCsvRowsForImport(Rows);
+  Issues := Copy(ParseRes.Issues, 0, Length(ParseRes.Issues));
+  PurchaseCount := 0;
+  SaleCount := 0;
+  Picks := nil;
+  PickLotIdx := nil;
+  Usages := nil;
+  Lots := nil;
+  AllPurchases := nil;
+  AllUsages := nil;
+
+  try
+    FStore.BeginBatch;
+    { X1: один раз загружаем партии портфеля и списания; FIFO ведётся в памяти. }
+    AllPurchases := FStore.ListPurchases;
+    AllUsages := FStore.ListAllUsages;
+    LoadImportLots(AllPurchases, AllUsages, APortfolioID, Lots);
+
+    for I := 0 to High(Rows) do
+    begin
+      Row := Rows[I];
+      if Row.Kind = okBuy then
+      begin
+        P := Default(TPurchase);
+        P.PortfolioID := APortfolioID;
+        P.CoinID := Row.CoinID;
+        P.OccurredOn := Row.OccurredOn;
+        P.CurID := Row.CurID;
+        P.BaseCurID := Row.BaseCurID;
+        P.Rate := Row.Rate;
+        P.Qty := Row.Qty;
+        P.Price := Row.Price;
+        P.Fee := Row.Fee;
+        P.Note := '';
+        try
+          ValidatePurchase(P, False);
+        except
+          on E: EAppError do
+          begin
+            AddCsvIssue(Issues, Row.LineNo, Row.FieldCount, Row.RawLine,
+              'B1', E.Message);
+            Continue;
+          end;
+        end;
+        P.ID := FStore.InsertPurchase(P);
+        Inc(PurchaseCount);
+        Lot.PurchaseID := P.ID;
+        Lot.CoinID := P.CoinID;
+        Lot.OccurredOn := P.OccurredOn;
+        Lot.AvailableQty := P.Qty;
+        InsertImportLot(Lots, Lot);
+      end
+      else
+      begin
+        { X1: FIFO по допустимым партиям; X2/X3: нехватка остатка. }
+        Remaining := Row.Qty;
+        Picks := nil;
+        PickLotIdx := nil;
+        for J := 0 to High(Lots) do
+        begin
+          if Remaining <= 0 then
+            Break;
+          if (Lots[J].CoinID <> Row.CoinID) or (Lots[J].AvailableQty <= 0) then
+            Continue;
+          if Lots[J].OccurredOn > Row.OccurredOn then
+            Continue;
+          if Lots[J].AvailableQty < Remaining then
+            Take := Lots[J].AvailableQty
+          else
+            Take := Remaining;
+          SetLength(Picks, Length(Picks) + 1);
+          Picks[High(Picks)].PurchaseID := Lots[J].PurchaseID;
+          Picks[High(Picks)].Qty := Take;
+          SetLength(PickLotIdx, Length(PickLotIdx) + 1);
+          PickLotIdx[High(PickLotIdx)] := J;
+          Dec(Remaining, Take);
+        end;
+        if Remaining > 0 then
+        begin
+          Shortage := Remaining;
+          Text := Format(rsCsvInsufficientBalance, [ScaledQtyText(Shortage)]);
+          AddCsvIssue(Issues, Row.LineNo, Row.FieldCount, Row.RawLine,
+            'X2', Text);
+          Continue;
+        end;
+
+        S := Default(TSale);
+        S.PortfolioID := APortfolioID;
+        S.CoinID := Row.CoinID;
+        S.OccurredOn := Row.OccurredOn;
+        S.CurID := Row.CurID;
+        S.BaseCurID := Row.BaseCurID;
+        S.Rate := Row.Rate;
+        S.Qty := Row.Qty;
+        S.Price := Row.Price;
+        S.Fee := Row.Fee;
+        S.Note := '';
+        try
+          ValidateSale(S, Picks);
+        except
+          on E: EAppError do
+          begin
+            AddCsvIssue(Issues, Row.LineNo, Row.FieldCount, Row.RawLine,
+              'B1', E.Message);
+            Continue;
+          end;
+        end;
+        SetLength(Usages, Length(Picks));
+        for J := 0 to High(Picks) do
+        begin
+          Usages[J].SaleID := 0;
+          Usages[J].PurchaseID := Picks[J].PurchaseID;
+          Usages[J].Qty := Picks[J].Qty;
+        end;
+        FStore.SaveSale(S, Usages);
+        for J := 0 to High(Picks) do
+          Dec(Lots[PickLotIdx[J]].AvailableQty, Picks[J].Qty);
+        Inc(SaleCount);
+      end;
+    end;
+    FStore.CommitBatch;
+  except
+    on E: Exception do
+    begin
+      try
+        FStore.RollbackBatch;
+      except
+        { исходная ошибка важнее }
+      end;
+      SetDbError(E.Message);
+      Exit;
+    end;
+  end;
+
+  SortCsvIssues(Issues);
+  AResult.Outcome := cioDone;
+  AResult.Purchases := PurchaseCount;
+  AResult.Sales := SaleCount;
+  AResult.Issues := Issues;
+  AResult.FailedPath := CsvFailedPath(APath);
+  DeleteFailedFile(APath);
+  try
+    WriteCsvFailedFile(APath, ParseRes.HeaderLine, ParseRes.HeaderColCount,
+      AResult.Issues, AResult.FailedPath);
+  except
+    on E: Exception do
+    begin
+      AResult.FailedPath := '';
+      AResult.FailedWriteError := E.Message;
+      DeleteFailedFile(APath);
+    end;
+  end;
 end;
 
 end.

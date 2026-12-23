@@ -157,6 +157,9 @@ object FormMain: TFormMain
       object mnuOpenDb: TMenuItem
         Action = actOpenDb
       end
+      object mnuImportCsv: TMenuItem
+        Action = actImportCsv
+      end
       object mnuFileSep: TMenuItem
         Caption = '-'
       end
@@ -201,6 +204,11 @@ object FormMain: TFormMain
       Caption = '&Открыть базу...'
       ShortCut = 16463
       OnExecute = NotImplemented
+    end
+    object actImportCsv: TAction
+      Category = 'Файл'
+      Caption = '&Импорт из CSV-файла...'
+      OnExecute = actImportCsvExecute
     end
     object actQuit: TAction
       Category = 'Файл'

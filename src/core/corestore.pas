@@ -16,7 +16,11 @@ type
     FConn: TSQLite3Connection;
     FTran: TSQLTransaction;
     FQ: TSQLQuery;
+    FBatch: Boolean;
     procedure ExecDirect(const ASQL: string);
+    procedure BeginTx;
+    procedure EndTx;
+    procedure AbortTx;
     function LastInsertID: Int64;
     procedure SetParam(const AName: string; const AValue: string); overload;
     procedure SetParam(const AName: string; AValue: Int64); overload;
@@ -31,6 +35,12 @@ type
     destructor Destroy; override;
     procedure Open(const APath: string);
     procedure Close;
+
+    { Пакетный режим: внутренние операции не закрывают транзакцию; один Commit
+      в конце (раздел 5, шаги 7–8 ТЗ импорта CSV). }
+    procedure BeginBatch;
+    procedure CommitBatch;
+    procedure RollbackBatch;
 
     function GetSetting(const AID, ADefault: string): string;
     procedure SetSetting(const AID, AValue: string);
@@ -151,6 +161,7 @@ begin
   FConn := TSQLite3Connection.Create(nil);
   FTran := TSQLTransaction.Create(nil);
   FQ := TSQLQuery.Create(nil);
+  FBatch := False;
   FConn.Transaction := FTran;
   FTran.DataBase := FConn;
   FQ.DataBase := FConn;
@@ -180,6 +191,52 @@ begin
   FQ.Close;
   FQ.SQL.Text := ASQL;
   FQ.ExecSQL;
+end;
+
+procedure TStore.BeginTx;
+begin
+  if not FBatch then
+    FTran.StartTransaction;
+end;
+
+procedure TStore.EndTx;
+begin
+  if not FBatch then
+    FTran.Commit;
+end;
+
+procedure TStore.AbortTx;
+begin
+  if not FBatch then
+    FTran.Rollback;
+end;
+
+procedure TStore.BeginBatch;
+begin
+  if FBatch then
+    raise EAppError.Create('Транзакция импорта уже открыта');
+  FTran.StartTransaction;
+  FBatch := True;
+end;
+
+procedure TStore.CommitBatch;
+begin
+  if not FBatch then
+    Exit;
+  FTran.Commit;
+  FBatch := False;
+end;
+
+procedure TStore.RollbackBatch;
+begin
+  if not FBatch then
+    Exit;
+  try
+    if FTran.Active then
+      FTran.Rollback;
+  finally
+    FBatch := False;
+  end;
 end;
 
 function TStore.LastInsertID: Int64;
@@ -295,9 +352,9 @@ begin
     SetParam('id', SettingHideSmallBalances);
     SetParam('v', DefaultHideSmallBalances);
     FQ.ExecSQL;
-    FTran.Commit;
+    EndTx;
   except
-    FTran.Rollback;
+    AbortTx;
     raise;
   end;
 end;
@@ -305,6 +362,7 @@ end;
 procedure TStore.Close;
 begin
   FQ.Close;
+  FBatch := False;
   FConn.Close;
 end;
 
@@ -315,7 +373,7 @@ begin
   FQ.Close;
   FQ.SQL.Text := 'SELECT setting_value FROM setting WHERE setting_id = :id';
   SetParam('id', AID);
-  FTran.StartTransaction;
+  BeginTx;
   try
     FQ.Open;
     if FQ.EOF then
@@ -324,13 +382,13 @@ begin
       Result := FQ.FieldByName('setting_value').AsString;
   finally
     FQ.Close;
-    FTran.Commit;
+    EndTx;
   end;
 end;
 
 procedure TStore.SetSetting(const AID, AValue: string);
 begin
-  FTran.StartTransaction;
+  BeginTx;
   try
     FQ.Close;
     FQ.SQL.Text := 'INSERT INTO setting(setting_id, setting_value) VALUES(:id, :v)'
@@ -338,9 +396,9 @@ begin
     SetParam('id', AID);
     SetParam('v', AValue);
     FQ.ExecSQL;
-    FTran.Commit;
+    EndTx;
   except
-    FTran.Rollback;
+    AbortTx;
     raise;
   end;
 end;
@@ -354,7 +412,7 @@ begin
   Result := nil;
   FQ.Close;
   FQ.SQL.Text := 'SELECT portfolio_id, name, note FROM portfolio ORDER BY name';
-  FTran.StartTransaction;
+  BeginTx;
   try
     FQ.Open;
     while not FQ.EOF do
@@ -366,7 +424,7 @@ begin
     end;
   finally
     FQ.Close;
-    FTran.Commit;
+    EndTx;
   end;
 end;
 
@@ -375,7 +433,7 @@ begin
   FQ.Close;
   FQ.SQL.Text := 'SELECT portfolio_id, name, note FROM portfolio WHERE portfolio_id = :id';
   SetParam('id', AID);
-  FTran.StartTransaction;
+  BeginTx;
   try
     FQ.Open;
     if FQ.EOF then
@@ -387,7 +445,7 @@ begin
     end;
   finally
     FQ.Close;
-    FTran.Commit;
+    EndTx;
   end;
 end;
 
@@ -396,7 +454,7 @@ begin
   FQ.Close;
   FQ.SQL.Text := 'SELECT portfolio_id, name, note FROM portfolio WHERE name = :n';
   SetParam('n', AName);
-  FTran.StartTransaction;
+  BeginTx;
   try
     FQ.Open;
     if FQ.EOF then
@@ -408,13 +466,13 @@ begin
     end;
   finally
     FQ.Close;
-    FTran.Commit;
+    EndTx;
   end;
 end;
 
 function TStore.InsertPortfolio(const AName, ANote: string): Int64;
 begin
-  FTran.StartTransaction;
+  BeginTx;
   try
     FQ.Close;
     FQ.SQL.Text := 'INSERT INTO portfolio(name, note) VALUES(:n, :nt)';
@@ -422,9 +480,9 @@ begin
     SetParam('nt', ANote);
     FQ.ExecSQL;
     Result := LastInsertID;
-    FTran.Commit;
+    EndTx;
   except
-    FTran.Rollback;
+    AbortTx;
     raise;
   end;
 end;
@@ -438,7 +496,7 @@ begin
   Result := nil;
   FQ.Close;
   FQ.SQL.Text := 'SELECT cur_id, cur_label FROM curref ORDER BY cur_id';
-  FTran.StartTransaction;
+  BeginTx;
   try
     FQ.Open;
     while not FQ.EOF do
@@ -451,7 +509,7 @@ begin
     end;
   finally
     FQ.Close;
-    FTran.Commit;
+    EndTx;
   end;
 end;
 
@@ -463,7 +521,7 @@ begin
   FQ.Close;
   FQ.SQL.Text := 'SELECT coin_id, symbol, name, icon_url FROM coinref'
     + ' ORDER BY name COLLATE NOCASE, coin_id';
-  FTran.StartTransaction;
+  BeginTx;
   try
     FQ.Open;
     while not FQ.EOF do
@@ -475,7 +533,7 @@ begin
     end;
   finally
     FQ.Close;
-    FTran.Commit;
+    EndTx;
   end;
 end;
 
@@ -484,7 +542,7 @@ begin
   FQ.Close;
   FQ.SQL.Text := 'SELECT coin_id, symbol, name, icon_url FROM coinref WHERE coin_id = :id';
   SetParam('id', AID);
-  FTran.StartTransaction;
+  BeginTx;
   try
     FQ.Open;
     if FQ.EOF then
@@ -496,13 +554,13 @@ begin
     end;
   finally
     FQ.Close;
-    FTran.Commit;
+    EndTx;
   end;
 end;
 
 procedure TStore.UpsertCoin(const C: TCoinRef);
 begin
-  FTran.StartTransaction;
+  BeginTx;
   try
     FQ.Close;
     FQ.SQL.Text := 'INSERT INTO coinref(coin_id, symbol, name, icon_url)'
@@ -514,9 +572,9 @@ begin
     SetParam('nm', C.Name);
     SetParam('ic', C.IconURL);
     FQ.ExecSQL;
-    FTran.Commit;
+    EndTx;
   except
-    FTran.Rollback;
+    AbortTx;
     raise;
   end;
 end;
@@ -527,7 +585,7 @@ var
 begin
   if Length(ACoins) = 0 then
     Exit;
-  FTran.StartTransaction;
+  BeginTx;
   try
     { Upsert загруженного топа. }
     for I := 0 to High(ACoins) do
@@ -573,9 +631,9 @@ begin
     FQ.Close;
     FQ.SQL.Text := 'DROP TABLE coinref_loaded';
     FQ.ExecSQL;
-    FTran.Commit;
+    EndTx;
   except
-    FTran.Rollback;
+    AbortTx;
     raise;
   end;
 end;
@@ -590,7 +648,7 @@ begin
   FQ.Close;
   FQ.SQL.Text := 'SELECT purchase_id, portfolio_id, coin_id, occurred_on, cur_id,'
     + ' base_cur_id, rate, qty, price, fee, note FROM purchase';
-  FTran.StartTransaction;
+  BeginTx;
   try
     FQ.Open;
     while not FQ.EOF do
@@ -602,7 +660,7 @@ begin
     end;
   finally
     FQ.Close;
-    FTran.Commit;
+    EndTx;
   end;
 end;
 
@@ -612,7 +670,7 @@ begin
   FQ.SQL.Text := 'SELECT purchase_id, portfolio_id, coin_id, occurred_on, cur_id,'
     + ' base_cur_id, rate, qty, price, fee, note FROM purchase WHERE purchase_id = :id';
   SetParam('id', AID);
-  FTran.StartTransaction;
+  BeginTx;
   try
     FQ.Open;
     if FQ.EOF then
@@ -624,7 +682,7 @@ begin
     end;
   finally
     FQ.Close;
-    FTran.Commit;
+    EndTx;
   end;
 end;
 
@@ -644,7 +702,7 @@ end;
 
 function TStore.InsertPurchase(const P: TPurchase): Int64;
 begin
-  FTran.StartTransaction;
+  BeginTx;
   try
     FQ.Close;
     FQ.SQL.Text := 'INSERT INTO purchase(portfolio_id, coin_id, occurred_on, cur_id,'
@@ -654,16 +712,16 @@ begin
     BindPurchaseFields(P);
     FQ.ExecSQL;
     Result := LastInsertID;
-    FTran.Commit;
+    EndTx;
   except
-    FTran.Rollback;
+    AbortTx;
     raise;
   end;
 end;
 
 procedure TStore.UpdatePurchase(const P: TPurchase);
 begin
-  FTran.StartTransaction;
+  BeginTx;
   try
     FQ.Close;
     FQ.SQL.Text := 'UPDATE purchase SET portfolio_id = :portfolio_id, coin_id = :coin_id,'
@@ -673,24 +731,24 @@ begin
     BindPurchaseFields(P);
     SetParam('purchase_id', P.ID);
     FQ.ExecSQL;
-    FTran.Commit;
+    EndTx;
   except
-    FTran.Rollback;
+    AbortTx;
     raise;
   end;
 end;
 
 procedure TStore.DeletePurchase(AID: Int64);
 begin
-  FTran.StartTransaction;
+  BeginTx;
   try
     FQ.Close;
     FQ.SQL.Text := 'DELETE FROM purchase WHERE purchase_id = :id';
     SetParam('id', AID);
     FQ.ExecSQL;
-    FTran.Commit;
+    EndTx;
   except
-    FTran.Rollback;
+    AbortTx;
     raise;
   end;
 end;
@@ -705,7 +763,7 @@ begin
   FQ.Close;
   FQ.SQL.Text := 'SELECT sale_id, portfolio_id, coin_id, occurred_on, cur_id,'
     + ' base_cur_id, rate, qty, price, fee, note FROM sale';
-  FTran.StartTransaction;
+  BeginTx;
   try
     FQ.Open;
     while not FQ.EOF do
@@ -717,7 +775,7 @@ begin
     end;
   finally
     FQ.Close;
-    FTran.Commit;
+    EndTx;
   end;
 end;
 
@@ -727,7 +785,7 @@ begin
   FQ.SQL.Text := 'SELECT sale_id, portfolio_id, coin_id, occurred_on, cur_id,'
     + ' base_cur_id, rate, qty, price, fee, note FROM sale WHERE sale_id = :id';
   SetParam('id', AID);
-  FTran.StartTransaction;
+  BeginTx;
   try
     FQ.Open;
     if FQ.EOF then
@@ -739,7 +797,7 @@ begin
     end;
   finally
     FQ.Close;
-    FTran.Commit;
+    EndTx;
   end;
 end;
 
@@ -759,7 +817,7 @@ end;
 
 function TStore.InsertSale(const S: TSale): Int64;
 begin
-  FTran.StartTransaction;
+  BeginTx;
   try
     FQ.Close;
     FQ.SQL.Text := 'INSERT INTO sale(portfolio_id, coin_id, occurred_on, cur_id,'
@@ -769,16 +827,16 @@ begin
     BindSaleFields(S);
     FQ.ExecSQL;
     Result := LastInsertID;
-    FTran.Commit;
+    EndTx;
   except
-    FTran.Rollback;
+    AbortTx;
     raise;
   end;
 end;
 
 procedure TStore.UpdateSale(const S: TSale);
 begin
-  FTran.StartTransaction;
+  BeginTx;
   try
     FQ.Close;
     FQ.SQL.Text := 'UPDATE sale SET portfolio_id = :portfolio_id, coin_id = :coin_id,'
@@ -788,9 +846,9 @@ begin
     BindSaleFields(S);
     SetParam('sale_id', S.ID);
     FQ.ExecSQL;
-    FTran.Commit;
+    EndTx;
   except
-    FTran.Rollback;
+    AbortTx;
     raise;
   end;
 end;
@@ -801,7 +859,7 @@ var
   SaleID: Int64;
   U: TLotUsage;
 begin
-  FTran.StartTransaction;
+  BeginTx;
   try
     if S.ID <> 0 then
     begin
@@ -843,17 +901,17 @@ begin
       FQ.ExecSQL;
     end;
 
-    FTran.Commit;
+    EndTx;
     Result := SaleID;
   except
-    FTran.Rollback;
+    AbortTx;
     raise;
   end;
 end;
 
 procedure TStore.DeleteSale(AID: Int64);
 begin
-  FTran.StartTransaction;
+  BeginTx;
   try
     FQ.Close;
     FQ.SQL.Text := 'DELETE FROM lotusage WHERE sale_id = :id';
@@ -863,9 +921,9 @@ begin
     FQ.SQL.Text := 'DELETE FROM sale WHERE sale_id = :id';
     SetParam('id', AID);
     FQ.ExecSQL;
-    FTran.Commit;
+    EndTx;
   except
-    FTran.Rollback;
+    AbortTx;
     raise;
   end;
 end;
@@ -880,7 +938,7 @@ begin
   FQ.Close;
   FQ.SQL.Text := 'SELECT sale_id, purchase_id, qty FROM lotusage WHERE sale_id = :id';
   SetParam('id', ASaleID);
-  FTran.StartTransaction;
+  BeginTx;
   try
     FQ.Open;
     while not FQ.EOF do
@@ -894,7 +952,7 @@ begin
     end;
   finally
     FQ.Close;
-    FTran.Commit;
+    EndTx;
   end;
 end;
 
@@ -905,7 +963,7 @@ begin
   Result := nil;
   FQ.Close;
   FQ.SQL.Text := 'SELECT sale_id, purchase_id, qty FROM lotusage';
-  FTran.StartTransaction;
+  BeginTx;
   try
     FQ.Open;
     while not FQ.EOF do
@@ -919,7 +977,7 @@ begin
     end;
   finally
     FQ.Close;
-    FTran.Commit;
+    EndTx;
   end;
 end;
 
@@ -930,13 +988,13 @@ begin
     + ' WHERE purchase_id = :pid AND sale_id <> :sid';
   SetParam('pid', APurchaseID);
   SetParam('sid', AExcludeSaleID);
-  FTran.StartTransaction;
+  BeginTx;
   try
     FQ.Open;
     Result := FQ.FieldByName('s').AsLargeInt;
   finally
     FQ.Close;
-    FTran.Commit;
+    EndTx;
   end;
 end;
 
@@ -944,7 +1002,7 @@ procedure TStore.ReplaceUsages(ASaleID: Int64; const AUss: TLotUsages);
 var
   I: Integer;
 begin
-  FTran.StartTransaction;
+  BeginTx;
   try
     FQ.Close;
     FQ.SQL.Text := 'DELETE FROM lotusage WHERE sale_id = :id';
@@ -960,9 +1018,9 @@ begin
       SetParam('qty', AUss[I].Qty);
       FQ.ExecSQL;
     end;
-    FTran.Commit;
+    EndTx;
   except
-    FTran.Rollback;
+    AbortTx;
     raise;
   end;
 end;
@@ -976,7 +1034,7 @@ begin
   Result := nil;
   FQ.Close;
   FQ.SQL.Text := 'SELECT coin_id, cur_id, price, fetched_at FROM quote';
-  FTran.StartTransaction;
+  BeginTx;
   try
     FQ.Open;
     while not FQ.EOF do
@@ -991,7 +1049,7 @@ begin
     end;
   finally
     FQ.Close;
-    FTran.Commit;
+    EndTx;
   end;
 end;
 
@@ -1002,7 +1060,7 @@ begin
     + ' WHERE coin_id = :cid AND cur_id = :cur';
   SetParam('cid', ACoinID);
   SetParam('cur', ACurID);
-  FTran.StartTransaction;
+  BeginTx;
   try
     FQ.Open;
     if FQ.EOF then
@@ -1017,13 +1075,13 @@ begin
     end;
   finally
     FQ.Close;
-    FTran.Commit;
+    EndTx;
   end;
 end;
 
 procedure TStore.SaveQuote(const Q: TQuote);
 begin
-  FTran.StartTransaction;
+  BeginTx;
   try
     FQ.Close;
     FQ.SQL.Text := 'INSERT INTO quote(coin_id, cur_id, price, fetched_at)'
@@ -1035,9 +1093,9 @@ begin
     SetParam('price', Q.Price);
     SetParam('fetched', Q.FetchedAt);
     FQ.ExecSQL;
-    FTran.Commit;
+    EndTx;
   except
-    FTran.Rollback;
+    AbortTx;
     raise;
   end;
 end;
@@ -1051,7 +1109,7 @@ begin
     + ' WHERE cur_id = :cur AND base_cur_id = :base';
   SetParam('cur', ACurID);
   SetParam('base', ABaseCurID);
-  FTran.StartTransaction;
+  BeginTx;
   try
     FQ.Open;
     if FQ.EOF then
@@ -1066,13 +1124,13 @@ begin
     end;
   finally
     FQ.Close;
-    FTran.Commit;
+    EndTx;
   end;
 end;
 
 procedure TStore.SaveFxRate(const R: TFxRate);
 begin
-  FTran.StartTransaction;
+  BeginTx;
   try
     FQ.Close;
     FQ.SQL.Text := 'INSERT INTO fxrate(cur_id, base_cur_id, rate, fetched_at)'
@@ -1084,9 +1142,9 @@ begin
     SetParam('rate', R.Rate);
     SetParam('fetched', R.FetchedAt);
     FQ.ExecSQL;
-    FTran.Commit;
+    EndTx;
   except
-    FTran.Rollback;
+    AbortTx;
     raise;
   end;
 end;
@@ -1095,7 +1153,7 @@ function TStore.GetLastFxFetchedAt: string;
 begin
   FQ.Close;
   FQ.SQL.Text := 'SELECT MAX(fetched_at) AS f FROM fxrate WHERE fetched_at IS NOT NULL';
-  FTran.StartTransaction;
+  BeginTx;
   try
     FQ.Open;
     if FQ.EOF or FQ.FieldByName('f').IsNull then
@@ -1104,7 +1162,7 @@ begin
       Result := FQ.FieldByName('f').AsString;
   finally
     FQ.Close;
-    FTran.Commit;
+    EndTx;
   end;
 end;
 

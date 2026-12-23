@@ -94,6 +94,22 @@
         <UnitName Value="UILotList"/>
       </Unit>
       <Unit>
+        <Filename Value="src/ui/uicsvimportform.pas"/>
+        <IsPartOfProject Value="True"/>
+        <ComponentName Value="FormCsvImport"/>
+        <HasResources Value="True"/>
+        <ResourceBaseClass Value="Form"/>
+        <UnitName Value="UICsvImportForm"/>
+      </Unit>
+      <Unit>
+        <Filename Value="src/ui/uicsvimportresult.pas"/>
+        <IsPartOfProject Value="True"/>
+        <ComponentName Value="FormCsvImportResult"/>
+        <HasResources Value="True"/>
+        <ResourceBaseClass Value="Form"/>
+        <UnitName Value="UICsvImportResult"/>
+      </Unit>
+      <Unit>
         <Filename Value="src/core/coretypes.pas"/>
         <IsPartOfProject Value="True"/>
         <UnitName Value="CoreTypes"/>
@@ -112,6 +128,11 @@
         <Filename Value="src/core/coreapp.pas"/>
         <IsPartOfProject Value="True"/>
         <UnitName Value="CoreApp"/>
+      </Unit>
+      <Unit>
+        <Filename Value="src/core/corecsvimport.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="CoreCsvImport"/>
       </Unit>
       <Unit>
         <Filename Value="src/infra/infracoingecko.pas"/>

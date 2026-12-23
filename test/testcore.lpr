@@ -3,7 +3,7 @@ program testcore;
 {$mode objfpc}{$H+}{$codepage utf8}
 
 uses
-  Classes, consoletestrunner, TestCalc, TestStore;
+  Classes, consoletestrunner, TestCalc, TestStore, TestCsvImport;
 
 var
   App: TTestRunner;
