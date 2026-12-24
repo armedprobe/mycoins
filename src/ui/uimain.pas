@@ -13,7 +13,7 @@ uses
   tyControls.Types, tyControls.Dialogs,
   UINumFmt, UIGrid, UIBuyForm, UISellForm, UICsvImportForm,
   UICsvImportResult,
-  CoreTypes, CoreApp, CoreCsvImport, InfraCoinGecko, InfraNbrb;
+  CoreTypes, CoreApp, CoreCoinList, CoreCsvImport, InfraCoinGecko, InfraNbrb;
 
 type
   TFormMain = class(TForm)
@@ -545,16 +545,26 @@ end;
 procedure TFormMain.RefreshCoinsExecute(Sender: TObject);
 var
   Coins: TCoinRefs;
+  Count: Integer;
   Err, Msg: string;
 begin
-  { Ручное обновление: только топ-100 CoinGecko, автоматически не вызывается. }
-  if not CoinGeckoFetchCoins(Coins, Err) then
+  { Ручное обновление: монеты CoinGecko не ниже порога капитализации,
+    автоматически не вызывается. }
+  if not CoinGeckoFetchCoins(MinCoinMarketCapUSD, Coins, Err) then
   begin
     Say(Format(rsCoinsError, [Err]));
     Exit;
   end;
-  FApp.ImportCoins(Coins);
-  Msg := Format(rsCoinsImported, [Length(Coins)]);
+  try
+    Count := FApp.ImportCoins(Coins);
+  except
+    on E: Exception do
+    begin
+      Say(Format(rsCoinsError, [E.Message]));
+      Exit;
+    end;
+  end;
+  Msg := Format(rsCoinsImported, [Count]);
   Reload;
   Say(Msg);
 end;
@@ -602,7 +612,7 @@ begin
     CoinA := FPositions[A.Item];
     CoinB := FPositions[B.Item];
     case ACol of
-      ColTitle: AResult := CompareText(CoinA.Name, CoinB.Name);
+      ColTitle: AResult := CompareText(CoinA.Symbol, CoinB.Symbol);
       ColQty: AResult := CompareValue(CoinA.Qty, CoinB.Qty);
       ColPrice: AResult := CompareValue(CoinA.AvgPrice, CoinB.AvgPrice);
       ColValue: AResult := CompareValue(CoinA.Value, CoinB.Value);
@@ -640,7 +650,7 @@ begin
   if ARow.Sub < 0 then
   begin
     case ACol of
-      ColTitle: AText := Coin.Name + '   ' + UpperCase(Coin.Symbol);
+      ColTitle: AText := UpperCase(Coin.Symbol);
       ColQty: AText := FmtQty(Coin.Qty);
       ColPrice:
         if FHasDisplayRate then

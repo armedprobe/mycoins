@@ -125,6 +125,11 @@
         <UnitName Value="CoreStore"/>
       </Unit>
       <Unit>
+        <Filename Value="src/core/corecoinlist.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="CoreCoinList"/>
+      </Unit>
+      <Unit>
         <Filename Value="src/core/coreapp.pas"/>
         <IsPartOfProject Value="True"/>
         <UnitName Value="CoreApp"/>

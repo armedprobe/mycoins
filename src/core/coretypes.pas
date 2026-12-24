@@ -54,6 +54,7 @@ type
     Symbol: string;
     Name: string;
     IconURL: string;
+    MarketCap: Int64; // USD целиком; в базе не хранится (spec/4-integrations.md §4.2.2)
   end;
   TCoinRefs = array of TCoinRef;
 

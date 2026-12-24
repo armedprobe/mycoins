@@ -220,18 +220,32 @@ end;
 
 procedure TFormSell.PopulateCoins(const ACoins: TCoinRefs);
 var
-  I: Integer;
-  L: string;
+  Order: array of Integer;
+  I, J, Tmp: Integer;
 begin
   cboCoin.Items.Clear;
   FCoinIDs.Clear;
+  Order := nil;
+  SetLength(Order, Length(ACoins));
   for I := 0 to High(ACoins) do
+    Order[I] := I;
+  { Сортировка по тикеру без учёта регистра; тикеры уникальны. }
+  for I := 1 to High(Order) do
   begin
-    L := ACoins[I].Name;
-    if ACoins[I].Symbol <> '' then
-      L := L + ' (' + UpperCase(ACoins[I].Symbol) + ')';
-    cboCoin.Items.Add(L);
-    FCoinIDs.Add(ACoins[I].ID);
+    Tmp := Order[I];
+    J := I - 1;
+    while (J >= 0) and (CompareText(ACoins[Order[J]].Symbol,
+      ACoins[Tmp].Symbol) > 0) do
+    begin
+      Order[J + 1] := Order[J];
+      Dec(J);
+    end;
+    Order[J + 1] := Tmp;
+  end;
+  for I := 0 to High(Order) do
+  begin
+    cboCoin.Items.Add(UpperCase(ACoins[Order[I]].Symbol));
+    FCoinIDs.Add(ACoins[Order[I]].ID);
   end;
 end;
 

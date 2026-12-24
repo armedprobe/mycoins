@@ -8,7 +8,8 @@ unit CoreApp;
 interface
 
 uses
-  Classes, SysUtils, DateUtils, CoreTypes, CoreStore, CoreCalc, CoreCsvImport;
+  Classes, SysUtils, DateUtils, CoreTypes, CoreStore, CoreCalc, CoreCoinList,
+  CoreCsvImport;
 
 type
   TCoreApp = class
@@ -65,7 +66,7 @@ type
     function GetFxRate(const ACurID, ABaseCurID: string; out ARate: Int64): Boolean;
     procedure SetFxRate(const ACurID, ABaseCurID: string; ARate: Int64);
     function GetLastFxFetchedAt: string;
-    procedure ImportCoins(const ACoins: TCoinRefs);
+    function ImportCoins(const ALoaded: TCoinRefs): Integer;
 
     { Импорт сделок из CSV (раздел 5 ТЗ): шаги 7–8 и запись файла ошибок. }
     procedure ImportCsv(const APath: string; APortfolioID: Int64;
@@ -628,9 +629,15 @@ begin
   Result := FStore.GetLastFxFetchedAt;
 end;
 
-procedure TCoreApp.ImportCoins(const ACoins: TCoinRefs);
+function TCoreApp.ImportCoins(const ALoaded: TCoinRefs): Integer;
+var
+  Picked: TCoinRefs;
 begin
-  FStore.ImportCoins(ACoins);
+  { Пустой каталог отсекается в CoinGeckoFetchCoins до вызова ImportCoins
+    (spec/4-integrations.md §4.2.1). }
+  Picked := PickCatalogCoins(ALoaded, FStore.ListUsedCoins);
+  FStore.ImportCoins(Picked);
+  Result := Length(Picked);
 end;
 
 { Импорт CSV: шаги 7–8 раздела 5 ТЗ. }

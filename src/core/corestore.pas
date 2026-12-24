@@ -54,6 +54,7 @@ type
     function ListCoins: TCoinRefs;
     function FindCoin(const AID: string; out C: TCoinRef): Boolean;
     procedure UpsertCoin(const C: TCoinRef);
+    function ListUsedCoins: TCoinRefs;
     procedure ImportCoins(const ACoins: TCoinRefs);
 
     function ListPurchases: TPurchases;
@@ -86,7 +87,7 @@ type
 implementation
 
 const
-  SchemaSQL: array [0..12] of string = (
+  SchemaSQL: array [0..13] of string = (
     'CREATE TABLE IF NOT EXISTS portfolio ('
       + ' portfolio_id INTEGER PRIMARY KEY AUTOINCREMENT,'
       + ' name TEXT NOT NULL UNIQUE,'
@@ -146,7 +147,8 @@ const
     'CREATE INDEX IF NOT EXISTS idx_purchase_portfolio_coin ON purchase(portfolio_id, coin_id)',
     'CREATE INDEX IF NOT EXISTS idx_purchase_date ON purchase(occurred_on, purchase_id)',
     'CREATE INDEX IF NOT EXISTS idx_sale_portfolio_coin ON sale(portfolio_id, coin_id)',
-    'CREATE INDEX IF NOT EXISTS idx_sale_date ON sale(occurred_on, sale_id)'
+    'CREATE INDEX IF NOT EXISTS idx_sale_date ON sale(occurred_on, sale_id)',
+    'CREATE UNIQUE INDEX IF NOT EXISTS ux_coinref_symbol ON coinref(symbol)'
   );
 
   SeedCurrencies: array [0..3] of string = ('usd', 'eur', 'rub', 'byn');
@@ -267,6 +269,7 @@ begin
   if FQ.FieldByName('symbol').IsNull then C.Symbol := '' else C.Symbol := FQ.FieldByName('symbol').AsString;
   if FQ.FieldByName('name').IsNull then C.Name := '' else C.Name := FQ.FieldByName('name').AsString;
   if FQ.FieldByName('icon_url').IsNull then C.IconURL := '' else C.IconURL := FQ.FieldByName('icon_url').AsString;
+  C.MarketCap := 0;
 end;
 
 procedure TStore.ReadPurchase(out P: TPurchase);
@@ -558,6 +561,31 @@ begin
   end;
 end;
 
+function TStore.ListUsedCoins: TCoinRefs;
+var
+  C: TCoinRef;
+begin
+  Result := nil;
+  FQ.Close;
+  FQ.SQL.Text := 'SELECT coin_id, symbol, name, icon_url FROM coinref'
+    + ' WHERE coin_id IN (SELECT coin_id FROM purchase UNION SELECT coin_id FROM sale)'
+    + ' ORDER BY coin_id';
+  BeginTx;
+  try
+    FQ.Open;
+    while not FQ.EOF do
+    begin
+      ReadCoin(C);
+      SetLength(Result, Length(Result) + 1);
+      Result[High(Result)] := C;
+      FQ.Next;
+    end;
+  finally
+    FQ.Close;
+    EndTx;
+  end;
+end;
+
 procedure TStore.UpsertCoin(const C: TCoinRef);
 begin
   BeginTx;
@@ -583,26 +611,11 @@ procedure TStore.ImportCoins(const ACoins: TCoinRefs);
 var
   I: Integer;
 begin
-  if Length(ACoins) = 0 then
-    Exit;
   BeginTx;
   try
-    { Upsert загруженного топа. }
-    for I := 0 to High(ACoins) do
-    begin
-      FQ.Close;
-      FQ.SQL.Text := 'INSERT INTO coinref(coin_id, symbol, name, icon_url)'
-        + ' VALUES(:id, :sym, :nm, :ic)'
-        + ' ON CONFLICT(coin_id) DO UPDATE SET symbol = excluded.symbol,'
-        + ' name = excluded.name, icon_url = excluded.icon_url';
-      SetParam('id', ACoins[I].ID);
-      SetParam('sym', ACoins[I].Symbol);
-      SetParam('nm', ACoins[I].Name);
-      SetParam('ic', ACoins[I].IconURL);
-      FQ.ExecSQL;
-    end;
-    { Убрать из справочника устаревшие монеты, не вошедшие в новый топ и не
-      используемые сделками; их кэш котировок тоже не нужен. }
+    { Убрать из справочника устаревшие монеты, не вошедшие в новый список и не
+      используемые сделками; их кэш котировок тоже не нужен. Делается до записи,
+      чтобы освободить их тикеры. }
     FQ.Close;
     FQ.SQL.Text := 'CREATE TEMP TABLE IF NOT EXISTS coinref_loaded (coin_id TEXT PRIMARY KEY)';
     FQ.ExecSQL;
@@ -628,6 +641,25 @@ begin
       + ' AND coin_id NOT IN (SELECT coin_id FROM purchase)'
       + ' AND coin_id NOT IN (SELECT coin_id FROM sale)';
     FQ.ExecSQL;
+    { Тикеры загружаемых монет освобождаются: иначе перестановка тикеров внутри
+      списка нарушит уникальный индекс ux_coinref_symbol. }
+    FQ.Close;
+    FQ.SQL.Text := 'UPDATE coinref SET symbol = NULL'
+      + ' WHERE coin_id IN (SELECT coin_id FROM coinref_loaded)';
+    FQ.ExecSQL;
+    for I := 0 to High(ACoins) do
+    begin
+      FQ.Close;
+      FQ.SQL.Text := 'INSERT INTO coinref(coin_id, symbol, name, icon_url)'
+        + ' VALUES(:id, NULLIF(:sym, ''''), :nm, :ic)'
+        + ' ON CONFLICT(coin_id) DO UPDATE SET symbol = excluded.symbol,'
+        + ' name = excluded.name, icon_url = excluded.icon_url';
+      SetParam('id', ACoins[I].ID);
+      SetParam('sym', ACoins[I].Symbol);
+      SetParam('nm', ACoins[I].Name);
+      SetParam('ic', ACoins[I].IconURL);
+      FQ.ExecSQL;
+    end;
     FQ.Close;
     FQ.SQL.Text := 'DROP TABLE coinref_loaded';
     FQ.ExecSQL;

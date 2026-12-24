@@ -76,6 +76,7 @@ type
 implementation
 
 const
+  MsgCatalogLoad: string = 'справочник тестовых монет: ';
   MsgRefusedSuffix: string = ': отказ файла';
   MsgRefusalCodeSuffix: string = ': код отказа';
   MsgRefusalTextPrefix: string = ': текст отказа содержит «';
@@ -122,24 +123,18 @@ procedure TTestCsvImport.ImportTestCoins;
 var
   Coins: TCoinRefs;
 begin
-  SetLength(Coins, 4);
+  SetLength(Coins, 2);
   Coins[0].ID := 'bitcoin';
   Coins[0].Symbol := 'btc';
   Coins[0].Name := 'Bitcoin';
   Coins[0].IconURL := '';
+  Coins[0].MarketCap := 1000000000000;
   Coins[1].ID := 'ethereum';
   Coins[1].Symbol := 'eth';
   Coins[1].Name := 'Ethereum';
   Coins[1].IconURL := '';
-  Coins[2].ID := 'coin-a';
-  Coins[2].Symbol := 'dup';
-  Coins[2].Name := 'Dup A';
-  Coins[2].IconURL := '';
-  Coins[3].ID := 'coin-b';
-  Coins[3].Symbol := 'dup';
-  Coins[3].Name := 'Dup B';
-  Coins[3].IconURL := '';
-  FApp.ImportCoins(Coins);
+  Coins[1].MarketCap := 500000000000;
+  AssertEquals(MsgCatalogLoad, 2, FApp.ImportCoins(Coins));
 end;
 
 procedure TTestCsvImport.SetUp;
@@ -594,7 +589,7 @@ begin
   end;
   AssertEquals('R1 нет монеты', 'монеты нет в справочнике',
     Res.Issues[15].Text);
-  AssertEquals('R1 неоднозначен', 'символ неоднозначен', Res.Issues[16].Text);
+  AssertEquals('R1 второй неизвестный актив', 'монеты нет в справочнике', Res.Issues[16].Text);
   AssertEquals('R2 валюта', 'валюта не поддерживается', Res.Issues[17].Text);
   AssertEquals('V2 пустое поле', 'пустое обязательное поле: Дата',
     Res.Issues[2].Text);
@@ -631,8 +626,8 @@ begin
         Lines[1]) = 1);
     AssertTrue('R1 текст в файле ошибок',
       Pos(',R1: монеты нет в справочнике', Lines[16]) > 0);
-    AssertTrue('R1 неоднозначность в файле ошибок',
-      Pos(',R1: символ неоднозначен', Lines[17]) > 0);
+    AssertTrue('R1 второй неизвестный актив в файле ошибок',
+      Pos(',R1: монеты нет в справочнике', Lines[17]) > 0);
     AssertTrue('R2 в файле ошибок',
       Pos(',R2: валюта не поддерживается', Lines[18]) > 0);
   finally
@@ -865,7 +860,7 @@ begin
 
   FApp.Close;
   ExecSqlOnDb('DROP TABLE coinref');
-  ExecSqlOnDb('CREATE TABLE coinref(x INTEGER)');
+  ExecSqlOnDb('CREATE TABLE coinref(coin_id TEXT PRIMARY KEY, symbol TEXT, icon_url TEXT)');
   FApp.Open(FDbPath);
 
   FApp.ImportCsv(DataFile('ok_basic.csv'), FApp.DefaultPortfolioID, Res);

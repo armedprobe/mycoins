@@ -8,11 +8,15 @@ Table portfolio {
 
 Table coinref {
   coin_id  text [pk, note: 'CoinGecko id: bitcoin, usd-coin']
-  symbol   text [note: 'не уникален, только для отображения']
+  symbol   text [note: 'тикер в нижнем регистре; уникален (ux_coinref_symbol)']
   name     text
   icon_url text [note: 'URL иконки (поле image из /coins/markets); NULL допустим']
 
-  Note: 'Справочник монет: топ-100 CoinGecko (/coins/markets) + монеты, используемые в сделках. Обновляется только вручную; выбор в сделке — только из загруженных.'
+  indexes {
+    symbol [unique, name: 'ux_coinref_symbol']
+  }
+
+  Note: 'Справочник монет: монеты CoinGecko с капитализацией не ниже $20M (/coins/markets) + монеты, используемые в сделках. Тикер — естественный ключ. Обновляется только вручную; выбор в сделке — только из загруженных.'
 }
 
 Table curref {

@@ -997,27 +997,20 @@ begin
     end;
   end;
 
-  { R1: актив по symbol. }
+  { R1: актив по symbol; тикер в справочнике уникален (§2.8.1). }
   AssetVal := Trim(CellAt(ACells, AMap.Col[lfAsset]));
   L := Utf8Lower(AssetVal);
-  K := 0;
   CoinID := '';
   for C := 0 to High(ACoins) do
     if Utf8Lower(ACoins[C].Symbol) = L then
     begin
-      Inc(K);
       CoinID := ACoins[C].ID;
+      Break;
     end;
-  if K = 0 then
+  if CoinID = '' then
   begin
     ACode := 'R1';
     AText := 'монеты нет в справочнике';
-    Exit;
-  end;
-  if K > 1 then
-  begin
-    ACode := 'R1';
-    AText := 'символ неоднозначен';
     Exit;
   end;
 
