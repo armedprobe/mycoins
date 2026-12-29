@@ -103,7 +103,7 @@ resourcestring
   rsSaleRateMustBePositive = 'Курс продажи должен быть больше нуля';
   rsSaleDateRequired = 'Не указана дата продажи';
   rsDeductDuplicate = 'Партия указана в списании дважды';
-  rsBadDateTime = 'Неверная дата и время операции';
+  rsBadDateTime = 'Неверная дата и время сделки';
   rsCsvPortfolioRequired = 'Выберите портфель для импорта';
   rsCsvInsufficientBalance = 'недостаточно остатка: не хватает %s';
 

@@ -216,23 +216,23 @@ object FormMain: TFormMain
       OnExecute = QuitExecute
     end
     object actBuy: TAction
-      Category = 'Операции'
+      Category = 'Сделки'
       Caption = '&Покупка'
       ShortCut = 45
       OnExecute = actBuyExecute
     end
     object actSell: TAction
-      Category = 'Операции'
+      Category = 'Сделки'
       Caption = 'П&родажа'
       OnExecute = actSellExecute
     end
     object actEdit: TAction
-      Category = 'Операции'
-      Caption = 'Правка операции'
+      Category = 'Сделки'
+      Caption = 'Правка сделки'
       OnExecute = actEditExecute
     end
     object actDelete: TAction
-      Category = 'Операции'
+      Category = 'Сделки'
       Caption = '&Удалить'
       ShortCut = 46
       OnExecute = actDeleteExecute

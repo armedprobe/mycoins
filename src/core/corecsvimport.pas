@@ -107,7 +107,7 @@ type
 
 const
   FieldTitles: array[TLogicalField] of string = (
-    'Дата', 'Время', 'Тип операции', 'Актив', 'Количество', 'Цена',
+    'Дата', 'Время', 'Тип сделки', 'Актив', 'Количество', 'Цена',
     'Валюта цены', 'Комиссия', 'Валюта комиссии');
 
   RequiredFields: array[0..5] of TLogicalField = (
@@ -881,7 +881,7 @@ begin
   if not ParseOpKind(OpText, Kind) then
   begin
     ACode := 'V4';
-    AText := 'неизвестный тип операции';
+    AText := 'неизвестный тип сделки';
     Exit;
   end;
 

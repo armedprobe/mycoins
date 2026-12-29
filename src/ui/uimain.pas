@@ -113,11 +113,13 @@ type
 
 const
   ColTitle = 0;
-  ColQty = 1;
-  ColPrice = 2;
-  ColValue = 3;
-  ColInvested = 4;
-  ColPnl = 5;
+  ColType = 1;
+  ColQty = 2;
+  ColPrice = 3;
+  ColValue = 4;
+  ColInvested = 5;
+  ColPnl = 6;
+  ColPortfolio = 7;
 
   Dash = '—';
 
@@ -259,12 +261,14 @@ end;
 
 procedure TFormMain.InitColumns;
 begin
-  FGrid.AddColumn(ColTitle, 'Монета / операция', 190, taLeftJustify, gkText);
+  FGrid.AddColumn(ColTitle, 'Монета / сделка', 190, taLeftJustify, gkText);
+  FGrid.AddColumn(ColType, 'Тип', 96, taLeftJustify, gkText);
   FGrid.AddColumn(ColQty, 'Количество', 110, taRightJustify, gkText);
   FGrid.AddColumn(ColPrice, 'Цена', 120, taRightJustify, gkText);
   FGrid.AddColumn(ColValue, 'Стоимость', 120, taRightJustify, gkText);
   FGrid.AddColumn(ColInvested, 'Инвестировано', 140, taRightJustify, gkText);
   FGrid.AddColumn(ColPnl, 'PNL', 110, taRightJustify, gkBadge);
+  FGrid.AddColumn(ColPortfolio, 'Портфель', 120, taLeftJustify, gkText);
 end;
 
 procedure TFormMain.InitFilters;
@@ -613,11 +617,13 @@ begin
     CoinB := FPositions[B.Item];
     case ACol of
       ColTitle: AResult := CompareText(CoinA.Symbol, CoinB.Symbol);
+      ColType: AResult := 0;
       ColQty: AResult := CompareValue(CoinA.Qty, CoinB.Qty);
       ColPrice: AResult := CompareValue(CoinA.AvgPrice, CoinB.AvgPrice);
       ColValue: AResult := CompareValue(CoinA.Value, CoinB.Value);
       ColInvested: AResult := CompareValue(CoinA.Cost, CoinB.Cost);
       ColPnl: AResult := CompareValue(CoinA.PnL, CoinB.PnL);
+      ColPortfolio: AResult := 0;
     end;
     Exit;
   end;
@@ -631,11 +637,13 @@ begin
         if AResult = 0 then
           AResult := CompareValue(Ord(OpA.Kind), Ord(OpB.Kind));
       end;
+    ColType: AResult := CompareText(OpKindName[OpA.Kind], OpKindName[OpB.Kind]);
     ColQty: AResult := CompareValue(OpA.Qty, OpB.Qty);
     ColPrice: AResult := CompareValue(OpA.Price, OpB.Price);
     ColValue: AResult := CompareValue(OpA.Amount, OpB.Amount);
     ColInvested: AResult := CompareValue(OpA.Amount, OpB.Amount);
     ColPnl: AResult := CompareValue(OpA.PnL, OpB.PnL);
+    ColPortfolio: AResult := CompareText(OpA.PortfolioName, OpB.PortfolioName);
   end;
 end;
 
@@ -644,13 +652,13 @@ procedure TFormMain.GridGetCell(Sender: TObject; const ARow: TGridRow;
 var
   Coin: TPositionRow;
   Op: TOpRow;
-  Title: string;
 begin
   Coin := FPositions[ARow.Item];
   if ARow.Sub < 0 then
   begin
     case ACol of
       ColTitle: AText := UpperCase(Coin.Symbol);
+      ColType: AText := '';
       ColQty: AText := FmtQty(Coin.Qty);
       ColPrice:
         if FHasDisplayRate then
@@ -672,6 +680,7 @@ begin
           SetPnlCell(Coin.PnL * FDisplayRate, AText, AStyle)
         else
           SetMissingCell(AText, AStyle);
+      ColPortfolio: AText := '';
     end;
     Exit;
   end;
@@ -680,11 +689,9 @@ begin
   case ACol of
     ColTitle:
       begin
-        Title := Op.OccurredOn + '   ' + OpKindName[Op.Kind];
-        if SelectedPortfolioID = 0 then
-          Title := Op.PortfolioName + '  ' + Title;
-        AText := Title;
+        AText := Op.OccurredOn;
       end;
+    ColType: AText := OpKindName[Op.Kind];
     ColQty: AText := FmtQty(Op.Qty);
     ColPrice: AText := FmtPrice(Op.Price);
     ColValue:
@@ -712,6 +719,7 @@ begin
       end
       else
         SetMissingCell(AText, AStyle);
+    ColPortfolio: AText := Op.PortfolioName;
   end;
 end;
 

@@ -79,4 +79,5 @@ __recovery/
 *.stat
 
 /backup
+/bin/
 /lib/
