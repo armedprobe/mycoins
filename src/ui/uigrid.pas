@@ -917,8 +917,9 @@ begin
     SortByColumnId(FDefaultSortColId, FDefaultSortDir, True);
 end;
 
-{ Направление сортировки применяет VST; при равенстве — порядок модели,
-  чтобы сортировка была детерминированной. NoColumn — сброс: порядок модели. }
+{ Направление сортировки применяет VST. При равенстве возвращаем 0: обе
+  ветви слияния VST выбирают первый элемент, поэтому сохраняется порядок
+  модели и при возрастании, и при убывании. }
 procedure TGridCard.TreeCompare(Sender: TBaseVirtualTree; Node1, Node2: PVirtualNode;
   Column: TColumnIndex; var Result: Integer);
 var
@@ -929,10 +930,6 @@ begin
   Result := 0;
   if Assigned(FOnCompare) and (Column > NoColumn) then
     FOnCompare(Self, A, B, ColIdOf(Column), Result);
-  if Result = 0 then
-    Result := CompareValue(A.Item, B.Item);
-  if Result = 0 then
-    Result := CompareValue(A.Sub, B.Sub);
 end;
 
 { Страницы }

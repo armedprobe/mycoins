@@ -231,7 +231,7 @@ object FormMain: TFormMain
     object actBack: TAction
       Category = 'Сделки'
       Caption = '&Назад'
-      OnExecute = BackExecute
+      OnExecute = actBackExecute
     end
     object actBuy: TAction
       Category = 'Сделки'

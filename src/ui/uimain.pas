@@ -69,7 +69,7 @@ type
     procedure NotImplemented(Sender: TObject);
     procedure actEditExecute(Sender: TObject);
     procedure actImportCsvExecute(Sender: TObject);
-    procedure BackExecute(Sender: TObject);
+    procedure actBackExecute(Sender: TObject);
     procedure actBuyExecute(Sender: TObject);
     procedure actSellExecute(Sender: TObject);
     procedure actDeleteExecute(Sender: TObject);
@@ -114,6 +114,7 @@ type
     function FocusedAssetCoin: string;
     procedure OpenSelectedAsset;
     procedure BackToList;
+    procedure RestoreAssetsView(AWithColumns: Boolean);
     procedure InitFilters;
     procedure Reload;
     function SelectedPortfolioID: Int64;
@@ -474,22 +475,33 @@ begin
 end;
 
 procedure TFormMain.BackToList;
-var
-  Index: Integer;
 begin
   if FView.Mode <> vmCoinDeals then
     Exit;
   FView.BackToList;
-  SetupAssetsColumns;
-  FGrid.LoadItems(Length(FPositions));
-  if FAssetsSortColId >= 0 then
-    FGrid.SortByColumnId(FAssetsSortColId, FAssetsSortDir, FAssetsSortDefault);
+  RestoreAssetsView(True);
+  UpdateStatus;
+  FGrid.SetFocus;
+end;
+
+procedure TFormMain.RestoreAssetsView(AWithColumns: Boolean);
+var
+  Index: Integer;
+begin
+  if AWithColumns then
+  begin
+    SetupAssetsColumns;
+    FGrid.LoadItems(Length(FPositions));
+    if FAssetsSortColId >= 0 then
+      FGrid.SortByColumnId(FAssetsSortColId, FAssetsSortDir,
+        FAssetsSortDefault);
+  end
+  else
+    FGrid.LoadItems(Length(FPositions));
   FGrid.SelectPage(FAssetsPage);
   Index := AssetIndexOfCoin(FAssetsFocusCoin);
   if Index >= 0 then
     FGrid.FocusItem(Index);
-  UpdateStatus;
-  FGrid.SetFocus;
 end;
 
 procedure TFormMain.Reload;
@@ -506,10 +518,6 @@ var
   DealPage: Integer;
   FocusOp: TOpRow;
   HasDealFocus: Boolean;
-  SavedAssetsSortCol, SavedAssetsPage: Integer;
-  SavedAssetsSortDir: TSortDirection;
-  SavedAssetsSortDefault: Boolean;
-  SavedAssetsFocus: string;
 begin
   OldMode := FView.Mode;
   DealSortCol := -1;
@@ -529,11 +537,6 @@ begin
     FocusOp := FocusedOp;
     HasDealFocus := FocusOp.ID <> 0;
   end;
-  SavedAssetsSortCol := FAssetsSortColId;
-  SavedAssetsSortDir := FAssetsSortDir;
-  SavedAssetsSortDefault := FAssetsSortDefault;
-  SavedAssetsPage := FAssetsPage;
-  SavedAssetsFocus := FAssetsFocusCoin;
 
   All := FApp.GetPositions(SelectedPortfolioID, DefaultBaseCur);
   FHasDisplayRate := True;
@@ -573,26 +576,7 @@ begin
   end
   else
   begin
-    if OldMode = vmCoinDeals then
-    begin
-      SetupAssetsColumns;
-      FGrid.LoadItems(Length(FPositions));
-      if SavedAssetsSortCol >= 0 then
-        FGrid.SortByColumnId(SavedAssetsSortCol, SavedAssetsSortDir,
-          SavedAssetsSortDefault);
-      FGrid.SelectPage(SavedAssetsPage);
-      Index := AssetIndexOfCoin(SavedAssetsFocus);
-      if Index >= 0 then
-        FGrid.FocusItem(Index);
-    end
-    else
-    begin
-      FGrid.LoadItems(Length(FPositions));
-      FGrid.SelectPage(SavedAssetsPage);
-      Index := AssetIndexOfCoin(SavedAssetsFocus);
-      if Index >= 0 then
-        FGrid.FocusItem(Index);
-    end;
+    RestoreAssetsView(OldMode = vmCoinDeals);
     UpdateStatus;
   end;
   if Reason <> '' then
@@ -667,7 +651,7 @@ begin
   NewOp(okBuy);
 end;
 
-procedure TFormMain.BackExecute(Sender: TObject);
+procedure TFormMain.actBackExecute(Sender: TObject);
 begin
   BackToList;
 end;

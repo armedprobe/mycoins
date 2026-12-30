@@ -15,6 +15,7 @@ type
     procedure TestBackFromAssetsNoChange;
     procedure TestReconcileKeepsCoinDeals;
     procedure TestReconcileMissingCoinReturnsAssets;
+    procedure TestHiddenBySmallBalanceCountsAsMissing;
     procedure TestPrefillSourceInAssets;
     procedure TestPrefillSourceInDeals;
     procedure TestPrefillWithoutFocusEmpty;
@@ -103,6 +104,30 @@ begin
     AssertEquals('возврат к списку активов', Ord(vmAssets), Ord(V.Mode));
     AssertEquals('монета закрыта', '', V.CoinID);
     AssertTrue('причина задана', Reason <> '');
+    AssertTrue('причина называет монету', Pos('bitcoin', Reason) > 0);
+  finally
+    V.Free;
+  end;
+end;
+
+procedure TTestView.TestHiddenBySmallBalanceCountsAsMissing;
+var
+  V: TMainView;
+  Assets: TPositionRows;
+  Reason: string;
+begin
+  { Форма передаёт уже отфильтрованный список: скрытая малым остатком монета
+    отсутствует в нём так же, как удалённая. }
+  SetLength(Assets, 1);
+  Assets[0] := Default(TPositionRow);
+  Assets[0].CoinID := 'ethereum';
+  V := TMainView.Create;
+  try
+    V.OpenCoin('bitcoin');
+    V.Reconcile(Assets, Reason);
+    AssertEquals('скрытая монета считается пропавшей', Ord(vmAssets),
+      Ord(V.Mode));
+    AssertEquals('монета закрыта', '', V.CoinID);
     AssertTrue('причина называет монету', Pos('bitcoin', Reason) > 0);
   finally
     V.Free;
