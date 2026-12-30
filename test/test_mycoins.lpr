@@ -1,4 +1,4 @@
-program testcore;
+program test_mycoins;
 
 {$mode objfpc}{$H+}{$codepage utf8}
 
