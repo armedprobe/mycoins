@@ -7,6 +7,25 @@ uses
 
 {$R *.res}
 
+function GetDbOption: string;
+var
+  I: Integer;
+  Arg: string;
+begin
+  Result := Application.GetOptionValue('db');
+  if Result <> '' then
+    Exit;
+  for I := 1 to ParamCount - 1 do
+  begin
+    Arg := ParamStr(I);
+    if (Arg = '--db') and (Copy(ParamStr(I + 1), 1, 2) <> '--') then
+    begin
+      Result := ParamStr(I + 1);
+      Exit;
+    end;
+  end;
+end;
+
 begin
   DefaultSystemCodePage := CP_UTF8;
   DefaultFormatSettings.ThousandSeparator := ' ';
@@ -18,5 +37,8 @@ begin
   Application.Scaled := True;
   Application.Initialize;
   Application.CreateForm(TFormMain, FormMain);
-  Application.Run;
+  if FormMain.Boot(GetDbOption) then
+    Application.Run
+  else
+    FormMain.Free;
 end.

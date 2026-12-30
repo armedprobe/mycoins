@@ -12,9 +12,18 @@ uses
   CoreCsvImport;
 
 type
+  TFileOpOutcome = (fooOk, fooError, fooOverwriteNeeded);
+
+  TFileOpResult = record
+    Outcome: TFileOpOutcome;
+    Message: string;
+    LeftoverPath: string;
+  end;
+
   TCoreApp = class
   private
     FStore: TStore;
+    FCurrentPath: string;
     function FilterPurchases(APortfolioID: Int64; const ASrc: TPurchases): TPurchases;
     function FilterSales(APortfolioID: Int64; const ASrc: TSales): TSales;
     procedure ValidatePurchase(const P: TPurchase; AIsEdit: Boolean);
@@ -22,11 +31,21 @@ type
     procedure ValidateRefs(const ACoinID, ACurID, ABaseCurID: string; APortfolioID: Int64);
     function ParseInt64(const S: string; ADefault: Int64): Int64;
     function ParseDouble(const S: string; ADefault: Double): Double;
+    function MakeTempPathNear(const APath: string): string;
+    function CopyFileBytes(const ASrc, ADst: string; out AErr: string): Boolean;
+    function ReplaceWithTemp(const ATemp, ATarget: string; out AErr: string): Boolean;
+    function ReopenSource(const ASrc, AOrigErr: string): string;
   public
     constructor Create;
     destructor Destroy; override;
     procedure Open(const APath: string);
     procedure Close;
+    function OpenExisting(const APath: string): TFileOpResult;
+    function CreateNew(const APath: string; AOverwrite: Boolean): TFileOpResult;
+    function CopyDb(const APath: string; AOverwrite: Boolean): TFileOpResult;
+    function MoveDb(const APath: string; AOverwrite: Boolean): TFileOpResult;
+
+    property CurrentPath: string read FCurrentPath;
 
     { Справочники }
     function ListPortfolios: TPortfolios;
@@ -76,6 +95,16 @@ type
 implementation
 
 resourcestring
+  rsFileNotOpen = 'База данных не открыта';
+  rsFilePathRequired = 'Не указан путь к файлу базы данных';
+  rsFileNotFound = 'Файл базы данных не найден: %s';
+  rsNotMycoinsDb = 'Файл не является базой данных mycoins: %s (%s)';
+  rsFileAlreadyOpen = 'Файл базы данных уже открыт: %s';
+  rsOverwriteNeeded = 'Файл уже существует: %s';
+  rsFileOpError = 'Ошибка операции с файлом %s: %s';
+  rsMoveVerifyFailed = 'Копия базы данных не прошла проверку: %s';
+  rsMoveLeftover = 'Исходный файл не удалось удалить: %s';
+  rsReopenFailed = '%s; не удалось снова открыть исходную базу: %s';
   rsQtyMustBePositive = 'Количество покупки должно быть больше нуля';
   rsPriceNotNegative = 'Цена не может быть отрицательной';
   rsRateMustBePositive = 'Курс должен быть больше нуля';
@@ -164,10 +193,99 @@ begin
     Result := ADefault;
 end;
 
+function TCoreApp.MakeTempPathNear(const APath: string): string;
+var
+  I: Integer;
+begin
+  I := 1;
+  repeat
+    Result := APath + '.tmp' + IntToStr(I);
+    Inc(I);
+  until not FileExists(Result);
+end;
+
+function TCoreApp.CopyFileBytes(const ASrc, ADst: string;
+  out AErr: string): Boolean;
+var
+  SrcFS, DstFS: TFileStream;
+  Buf: array [0..65535] of Byte;
+  N: Integer;
+begin
+  Result := False;
+  AErr := '';
+  try
+    SrcFS := TFileStream.Create(ASrc, fmOpenRead or fmShareDenyNone);
+  except
+    on E: Exception do
+    begin
+      AErr := E.Message;
+      Exit;
+    end;
+  end;
+  try
+    try
+      DstFS := TFileStream.Create(ADst, fmCreate);
+    except
+      on E: Exception do
+      begin
+        AErr := E.Message;
+        Exit;
+      end;
+    end;
+    try
+      repeat
+        N := SrcFS.Read(Buf, SizeOf(Buf));
+        if N > 0 then
+          DstFS.WriteBuffer(Buf, N);
+      until N = 0;
+      Result := True;
+    except
+      on E: Exception do
+        AErr := E.Message;
+    end;
+    DstFS.Free;
+  finally
+    SrcFS.Free;
+  end;
+end;
+
+function TCoreApp.ReplaceWithTemp(const ATemp, ATarget: string;
+  out AErr: string): Boolean;
+begin
+  Result := False;
+  AErr := '';
+  if FileExists(ATarget) then
+  begin
+    if not DeleteFile(ATarget) then
+    begin
+      AErr := 'не удалось удалить существующий файл';
+      Exit;
+    end;
+  end;
+  if not RenameFile(ATemp, ATarget) then
+  begin
+    AErr := 'не удалось переименовать файл';
+    Exit;
+  end;
+  Result := True;
+end;
+
+function TCoreApp.ReopenSource(const ASrc, AOrigErr: string): string;
+begin
+  Result := AOrigErr;
+  try
+    FStore.Open(ASrc);
+  except
+    on E: Exception do
+      Result := Format(rsReopenFailed, [AOrigErr, E.Message]);
+  end;
+end;
+
 constructor TCoreApp.Create;
 begin
   inherited Create;
   FStore := TStore.Create;
+  FCurrentPath := '';
 end;
 
 destructor TCoreApp.Destroy;
@@ -177,13 +295,301 @@ begin
 end;
 
 procedure TCoreApp.Open(const APath: string);
+var
+  Res: TFileOpResult;
 begin
-  FStore.Open(APath);
+  if Trim(APath) = '' then
+    raise EAppError.Create(rsFilePathRequired);
+  if FileExists(ExpandFileName(APath)) then
+    Res := OpenExisting(APath)
+  else
+    Res := CreateNew(APath, False);
+  if Res.Outcome <> fooOk then
+    raise EAppError.Create(Res.Message);
 end;
 
 procedure TCoreApp.Close;
 begin
   FStore.Close;
+  FCurrentPath := '';
+end;
+
+function TCoreApp.OpenExisting(const APath: string): TFileOpResult;
+var
+  P, Err: string;
+  NewStore: TStore;
+begin
+  Result := Default(TFileOpResult);
+  if Trim(APath) = '' then
+  begin
+    Result.Outcome := fooError;
+    Result.Message := rsFilePathRequired;
+    Exit;
+  end;
+  P := ExpandFileName(APath);
+  if not FileExists(P) then
+  begin
+    Result.Outcome := fooError;
+    Result.Message := Format(rsFileNotFound, [P]);
+    Exit;
+  end;
+  if (FCurrentPath <> '') and SameFileName(P, FCurrentPath) then
+  begin
+    Result.Outcome := fooOk;
+    Exit;
+  end;
+  if not IsMycoinsDb(P, Err) then
+  begin
+    Result.Outcome := fooError;
+    Result.Message := Format(rsNotMycoinsDb, [P, Err]);
+    Exit;
+  end;
+  NewStore := TStore.Create;
+  try
+    try
+      NewStore.Open(P);
+    except
+      on E: Exception do
+      begin
+        NewStore.Free;
+        Result.Outcome := fooError;
+        Result.Message := Format(rsFileOpError, [P, E.Message]);
+        Exit;
+      end;
+    end;
+  except
+    NewStore.Free;
+    raise;
+  end;
+  FStore.Close;
+  FStore.Free;
+  FStore := NewStore;
+  FCurrentPath := P;
+  Result.Outcome := fooOk;
+end;
+
+function TCoreApp.CreateNew(const APath: string;
+  AOverwrite: Boolean): TFileOpResult;
+var
+  P, Tmp, Err: string;
+  NewStore: TStore;
+begin
+  Result := Default(TFileOpResult);
+  if Trim(APath) = '' then
+  begin
+    Result.Outcome := fooError;
+    Result.Message := rsFilePathRequired;
+    Exit;
+  end;
+  P := ExpandFileName(APath);
+  if (FCurrentPath <> '') and SameFileName(P, FCurrentPath) then
+  begin
+    Result.Outcome := fooError;
+    Result.Message := Format(rsFileAlreadyOpen, [P]);
+    Exit;
+  end;
+  if FileExists(P) and not AOverwrite then
+  begin
+    Result.Outcome := fooOverwriteNeeded;
+    Result.Message := Format(rsOverwriteNeeded, [P]);
+    Exit;
+  end;
+  Tmp := MakeTempPathNear(P);
+  NewStore := TStore.Create;
+  try
+    try
+      NewStore.Open(Tmp);
+      NewStore.Close;
+    except
+      on E: Exception do
+      begin
+        NewStore.Free;
+        if FileExists(Tmp) then
+          DeleteFile(Tmp);
+        Result.Outcome := fooError;
+        Result.Message := Format(rsFileOpError, [P, E.Message]);
+        Exit;
+      end;
+    end;
+    if not ReplaceWithTemp(Tmp, P, Err) then
+    begin
+      NewStore.Free;
+      if FileExists(Tmp) then
+        DeleteFile(Tmp);
+      Result.Outcome := fooError;
+      Result.Message := Format(rsFileOpError, [P, Err]);
+      Exit;
+    end;
+    try
+      NewStore.Open(P);
+    except
+      on E: Exception do
+      begin
+        NewStore.Free;
+        Result.Outcome := fooError;
+        Result.Message := Format(rsFileOpError, [P, E.Message]);
+        Exit;
+      end;
+    end;
+  except
+    NewStore.Free;
+    raise;
+  end;
+  FStore.Close;
+  FStore.Free;
+  FStore := NewStore;
+  FCurrentPath := P;
+  Result.Outcome := fooOk;
+end;
+
+function TCoreApp.CopyDb(const APath: string;
+  AOverwrite: Boolean): TFileOpResult;
+var
+  P, Tmp, Err: string;
+begin
+  Result := Default(TFileOpResult);
+  if FCurrentPath = '' then
+  begin
+    Result.Outcome := fooError;
+    Result.Message := rsFileNotOpen;
+    Exit;
+  end;
+  if Trim(APath) = '' then
+  begin
+    Result.Outcome := fooError;
+    Result.Message := rsFilePathRequired;
+    Exit;
+  end;
+  P := ExpandFileName(APath);
+  if SameFileName(P, FCurrentPath) then
+  begin
+    Result.Outcome := fooError;
+    Result.Message := Format(rsFileAlreadyOpen, [P]);
+    Exit;
+  end;
+  if FileExists(P) and not AOverwrite then
+  begin
+    Result.Outcome := fooOverwriteNeeded;
+    Result.Message := Format(rsOverwriteNeeded, [P]);
+    Exit;
+  end;
+  Tmp := MakeTempPathNear(P);
+  if not FStore.BackupTo(Tmp, Err) then
+  begin
+    if FileExists(Tmp) then
+      DeleteFile(Tmp);
+    Result.Outcome := fooError;
+    Result.Message := Format(rsFileOpError, [P, Err]);
+    Exit;
+  end;
+  if not IsMycoinsDb(Tmp, Err) then
+  begin
+    DeleteFile(Tmp);
+    Result.Outcome := fooError;
+    Result.Message := Format(rsMoveVerifyFailed, [Err]);
+    Exit;
+  end;
+  if not ReplaceWithTemp(Tmp, P, Err) then
+  begin
+    if FileExists(Tmp) then
+      DeleteFile(Tmp);
+    Result.Outcome := fooError;
+    Result.Message := Format(rsFileOpError, [P, Err]);
+    Exit;
+  end;
+  Result.Outcome := fooOk;
+end;
+
+function TCoreApp.MoveDb(const APath: string;
+  AOverwrite: Boolean): TFileOpResult;
+var
+  P, Src, Tmp, Err, Leftover: string;
+begin
+  Result := Default(TFileOpResult);
+  if FCurrentPath = '' then
+  begin
+    Result.Outcome := fooError;
+    Result.Message := rsFileNotOpen;
+    Exit;
+  end;
+  if Trim(APath) = '' then
+  begin
+    Result.Outcome := fooError;
+    Result.Message := rsFilePathRequired;
+    Exit;
+  end;
+  P := ExpandFileName(APath);
+  Src := FCurrentPath;
+  if SameFileName(P, Src) then
+  begin
+    Result.Outcome := fooError;
+    Result.Message := Format(rsFileAlreadyOpen, [P]);
+    Exit;
+  end;
+  if FileExists(P) and not AOverwrite then
+  begin
+    Result.Outcome := fooOverwriteNeeded;
+    Result.Message := Format(rsOverwriteNeeded, [P]);
+    Exit;
+  end;
+  if not FileExists(Src) then
+  begin
+    Result.Outcome := fooError;
+    Result.Message := Format(rsFileNotFound, [Src]);
+    Exit;
+  end;
+  Tmp := MakeTempPathNear(P);
+  FStore.Close;
+  if not CopyFileBytes(Src, Tmp, Err) then
+  begin
+    if FileExists(Tmp) then
+      DeleteFile(Tmp);
+    Result.Outcome := fooError;
+    Result.Message := ReopenSource(Src,
+      Format(rsFileOpError, [P, Err]));
+    Exit;
+  end;
+  if not IsMycoinsDb(Tmp, Err) then
+  begin
+    DeleteFile(Tmp);
+    Result.Outcome := fooError;
+    Result.Message := ReopenSource(Src,
+      Format(rsMoveVerifyFailed, [Err]));
+    Exit;
+  end;
+  if not ReplaceWithTemp(Tmp, P, Err) then
+  begin
+    if FileExists(Tmp) then
+      DeleteFile(Tmp);
+    Result.Outcome := fooError;
+    Result.Message := ReopenSource(Src,
+      Format(rsFileOpError, [P, Err]));
+    Exit;
+  end;
+  Leftover := '';
+  if not DeleteFile(Src) then
+    Leftover := Src;
+  try
+    FStore.Open(P);
+  except
+    on E: Exception do
+    begin
+      Result.Outcome := fooError;
+      if FileExists(Src) then
+        Result.Message := ReopenSource(Src,
+          Format(rsFileOpError, [P, E.Message]))
+      else
+        Result.Message := Format(rsFileOpError, [P, E.Message]);
+      Exit;
+    end;
+  end;
+  FCurrentPath := P;
+  Result.Outcome := fooOk;
+  if Leftover <> '' then
+  begin
+    Result.LeftoverPath := Leftover;
+    Result.Message := Format(rsMoveLeftover, [Leftover]);
+  end;
 end;
 
 { Справочники }

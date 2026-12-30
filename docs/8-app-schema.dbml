@@ -1,0 +1,13 @@
+Table setting {
+  setting_id    text [pk]
+  setting_value text
+
+  Note: 'Служебные параметры приложения. Структура совпадает с setting в 7-schema.dbml. Ключ last_db_path — путь к последней открытой базе учёта; ключа нет — последней базы нет.'
+}
+
+Table recentdb {
+  recentdb_id integer [pk, increment, note: 'больший id — новее']
+  path        text    [not null, unique, note: 'полный путь к файлу базы учёта']
+
+  Note: 'Список «Последние»: не более 10 записей. Записи, чьи файлы отсутствуют, удаляются при запуске.'
+}

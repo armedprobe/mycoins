@@ -8,7 +8,9 @@ unit CoreStore;
 interface
 
 uses
-  Classes, SysUtils, db, sqldb, sqlite3conn, CoreTypes;
+  Classes, SysUtils, db, sqldb, sqlite3conn, sqlite3backup, CoreTypes;
+
+function IsMycoinsDb(const APath: string; out AErr: string): Boolean;
 
 type
   TStore = class
@@ -35,6 +37,7 @@ type
     destructor Destroy; override;
     procedure Open(const APath: string);
     procedure Close;
+    function BackupTo(const APath: string; out AErr: string): Boolean;
 
     { Пакетный режим: внутренние операции не закрывают транзакцию; один Commit
       в конце (раздел 5, шаги 7–8 ТЗ импорта CSV). }
@@ -87,6 +90,11 @@ type
 implementation
 
 const
+  AccountTables: array [0..8] of string = (
+    'portfolio', 'coinref', 'curref', 'purchase', 'sale', 'lotusage',
+    'fxrate', 'quote', 'setting'
+  );
+
   SchemaSQL: array [0..13] of string = (
     'CREATE TABLE IF NOT EXISTS portfolio ('
       + ' portfolio_id INTEGER PRIMARY KEY AUTOINCREMENT,'
@@ -154,6 +162,70 @@ const
   SeedCurrencies: array [0..3] of string = ('usd', 'eur', 'rub', 'byn');
   SeedCurLabels: array [0..3] of string =
     ('Доллар США', 'Евро', 'Российский рубль', 'Белорусский рубль');
+
+resourcestring
+  rsMissingTable = 'нет обязательной таблицы %s';
+
+function IsMycoinsDb(const APath: string; out AErr: string): Boolean;
+var
+  C: TSQLite3Connection;
+  T: TSQLTransaction;
+  Q: TSQLQuery;
+  Found: array [0..8] of Boolean;
+  I: Integer;
+  Name: string;
+begin
+  Result := False;
+  AErr := '';
+  for I := Low(Found) to High(Found) do
+    Found[I] := False;
+  C := TSQLite3Connection.Create(nil);
+  T := TSQLTransaction.Create(nil);
+  Q := TSQLQuery.Create(nil);
+  try
+    C.DatabaseName := APath;
+    C.OpenFlags := [sofReadOnly];
+    C.Transaction := T;
+    T.DataBase := C;
+    Q.DataBase := C;
+    Q.Transaction := T;
+    try
+      C.Open;
+      T.StartTransaction;
+      Q.SQL.Text := 'SELECT name FROM sqlite_master WHERE type = ''table''';
+      Q.Open;
+      while not Q.EOF do
+      begin
+        Name := LowerCase(Q.FieldByName('name').AsString);
+        for I := 0 to High(AccountTables) do
+          if Name = AccountTables[I] then
+            Found[I] := True;
+        Q.Next;
+      end;
+      Q.Close;
+      T.Commit;
+      for I := 0 to High(Found) do
+        if not Found[I] then
+        begin
+          AErr := Format(rsMissingTable, [AccountTables[I]]);
+          Exit;
+        end;
+      Result := True;
+    except
+      on E: Exception do
+        AErr := E.Message;
+    end;
+  finally
+    try
+      if T.Active then
+        T.Rollback;
+    except
+    end;
+    Q.Free;
+    T.Free;
+    C.Free;
+  end;
+end;
 
 { TStore }
 
@@ -366,7 +438,23 @@ procedure TStore.Close;
 begin
   FQ.Close;
   FBatch := False;
-  FConn.Close;
+  if FConn.Connected then
+    FConn.Close;
+end;
+
+function TStore.BackupTo(const APath: string; out AErr: string): Boolean;
+var
+  B: TSQLite3Backup;
+begin
+  AErr := '';
+  B := TSQLite3Backup.Create;
+  try
+    Result := B.Backup(FConn, APath);
+    if not Result then
+      AErr := B.ErrorMessage;
+  finally
+    B.Free;
+  end;
 end;
 
 { Настройки }

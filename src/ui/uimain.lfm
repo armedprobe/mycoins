@@ -14,6 +14,7 @@ object FormMain: TFormMain
   Scaled = True
   LCLVersion = '4.8.0.0'
   OnCreate = FormCreate
+  OnDestroy = FormDestroy
   object pnlTop: TTyPanel
     Left = 0
     Height = 40
@@ -170,10 +171,28 @@ object FormMain: TFormMain
       object mnuOpenDb: TMenuItem
         Action = actOpenDb
       end
+      object mnuNewDb: TMenuItem
+        Action = actNewDb
+      end
+      object mnuRecent: TMenuItem
+        Caption = '&Последние'
+      end
+      object mnuFileSep: TMenuItem
+        Caption = '-'
+      end
+      object mnuCopyDb: TMenuItem
+        Action = actCopyDb
+      end
+      object mnuMoveDb: TMenuItem
+        Action = actMoveDb
+      end
+      object mnuFileSep2: TMenuItem
+        Caption = '-'
+      end
       object mnuImportCsv: TMenuItem
         Action = actImportCsv
       end
-      object mnuFileSep: TMenuItem
+      object mnuFileSep3: TMenuItem
         Caption = '-'
       end
       object mnuQuit: TMenuItem
@@ -216,7 +235,23 @@ object FormMain: TFormMain
       Category = 'Файл'
       Caption = '&Открыть базу...'
       ShortCut = 16463
-      OnExecute = NotImplemented
+      OnExecute = OpenDbExecute
+    end
+    object actNewDb: TAction
+      Category = 'Файл'
+      Caption = '&Новая база...'
+      ShortCut = 16462
+      OnExecute = NewDbExecute
+    end
+    object actCopyDb: TAction
+      Category = 'Файл'
+      Caption = 'С&копировать базу...'
+      OnExecute = CopyDbExecute
+    end
+    object actMoveDb: TAction
+      Category = 'Файл'
+      Caption = 'Пере&местить базу...'
+      OnExecute = MoveDbExecute
     end
     object actImportCsv: TAction
       Category = 'Файл'

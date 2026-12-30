@@ -14,13 +14,17 @@ uses
   tyControls.Types, tyControls.Dialogs,
   UINumFmt, UIGrid, UIBuyForm, UISellForm, UICsvImportForm,
   UICsvImportResult,
-  CoreTypes, CoreView, CoreApp, CoreCoinList, CoreCsvImport,
+  CoreTypes, CoreView, CoreApp, CoreAppDb, CoreCoinList, CoreCsvImport,
+  UIDialogs, UIStartupForm,
   InfraCoinGecko, InfraNbrb;
 
 type
   TFormMain = class(TForm)
     actnList: TActionList;
     actOpenDb: TAction;
+    actNewDb: TAction;
+    actCopyDb: TAction;
+    actMoveDb: TAction;
     actImportCsv: TAction;
     actQuit: TAction;
     actBack: TAction;
@@ -39,6 +43,10 @@ type
     mnuMain: TMainMenu;
     mnuFile: TMenuItem;
     mnuOpenDb: TMenuItem;
+    mnuNewDb: TMenuItem;
+    mnuRecent: TMenuItem;
+    mnuCopyDb: TMenuItem;
+    mnuMoveDb: TMenuItem;
     mnuImportCsv: TMenuItem;
     mnuFileSep: TMenuItem;
     mnuQuit: TMenuItem;
@@ -64,9 +72,15 @@ type
     sbMain: TTyStatusBar;
     {$warn 5024 off}
     procedure FormCreate(Sender: TObject);
+    procedure FormDestroy(Sender: TObject);
     procedure FormClose(Sender: TObject; var CloseAction: TCloseAction);
     procedure ActionsUpdate(AAction: TBasicAction; var Handled: Boolean);
     procedure NotImplemented(Sender: TObject);
+    procedure OpenDbExecute(Sender: TObject);
+    procedure NewDbExecute(Sender: TObject);
+    procedure CopyDbExecute(Sender: TObject);
+    procedure MoveDbExecute(Sender: TObject);
+    procedure RecentItemClick(Sender: TObject);
     procedure actEditExecute(Sender: TObject);
     procedure actImportCsvExecute(Sender: TObject);
     procedure actBackExecute(Sender: TObject);
@@ -94,8 +108,12 @@ type
     procedure FormKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
   private
     FApp: TCoreApp;
+    FAppDb: TAppDb;
     FView: TMainView;
     FGrid: TGridCard;
+    FRecentPaths: TRecentPaths;
+    FCancelled: Boolean;
+    FDefaultDataDir: string;
     FPositions: TPositionRows;
     FDeals: TOpRows;
     FDealSymbol: string;
@@ -134,7 +152,15 @@ type
     procedure UpdateStatus;
     procedure UpdateAssetsStatus;
     procedure UpdateDealsStatus;
+    procedure UpdateCaption;
+    procedure RefreshRecentMenu;
+    procedure SwitchDatabase;
+    function ShowOpenDbDialog(const ATitle, ADefaultDir: string): string;
+    function ShowSaveDbDialog(const ATitle, ADefaultDir,
+      ADefaultName: string): string;
   public
+    function Boot(const ACmdDbPath: string): Boolean;
+    property Cancelled: Boolean read FCancelled;
   end;
 
 const
@@ -187,6 +213,19 @@ resourcestring
   rsMonitorAtOutside = '--monitor-at: точка %d,%d вне мониторов';
   rsCsvOpenTitle = 'Выбор CSV-файла';
   rsCsvFilter = 'CSV-файлы (*.csv)|*.csv';
+  rsAppTitle = 'mycoins';
+  rsMainCaption = 'mycoins — %s';
+  rsDefaultDataDirName = '.mycoins';
+  rsAppDbFileName = 'app.db';
+  rsOpenDbTitle = 'Открыть базу данных';
+  rsNewDbTitle = 'Новая база данных';
+  rsCopyDbTitle = 'Скопировать базу данных';
+  rsMoveDbTitle = 'Переместить базу данных';
+  rsDbFilter = 'Базы данных mycoins (*.db)|*.db|Все файлы (*.*)|*.*';
+  rsDefaultNewDbName = 'mycoins.db';
+  rsCopyDone = 'Копия базы данных создана: %s';
+  rsRecentMissing = 'Файл базы данных не найден: %s';
+  rsDefaultCopyFormat = '"mycoins-"yyyy-mm-dd-hh-nn".db"';
 
 {$R *.lfm}
 
@@ -217,8 +256,6 @@ end;
 { TFormMain }
 
 procedure TFormMain.FormCreate(Sender: TObject);
-var
-  DBPath, Dir: string;
 begin
   TyDefaultController.StyleOverride :=
     'TyButton.success { background: var(--success); color: #FFFFFF; border-color: var(--success); }' + LineEnding +
@@ -229,36 +266,376 @@ begin
     '--form-bg', TyRGB(244, 245, 247)));
 
   FApp := TCoreApp.Create;
+  FAppDb := TAppDb.Create;
   FView := TMainView.Create;
-  DBPath := Application.GetOptionValue('db');
-  if DBPath = '' then
-  begin
-    Dir := GetAppConfigDir(False);
-    if not DirectoryExists(Dir) then
-      CreateDir(Dir);
-    DBPath := Dir + 'mycoins.db';
-  end;
-  FApp.Open(DBPath);
+  FCancelled := False;
+  FDefaultDataDir := IncludeTrailingPathDelimiter(GetUserDir)
+    + rsDefaultDataDirName;
 
   if Application.HasOption('monitor-at') then
     PlaceOnMonitorAt(Application.GetOptionValue('monitor-at'));
 
   CreateGrid;
   SetupAssetsView;
+  KeyPreview := True;
+  OnKeyDown := @FormKeyDown;
+end;
+
+function TFormMain.Boot(const ACmdDbPath: string): Boolean;
+var
+  AppDbPath, DbPath, InitialError, SvcErr: string;
+  Res: TFileOpResult;
+begin
+  Result := False;
+  AppDbPath := IncludeTrailingPathDelimiter(FDefaultDataDir)
+    + rsAppDbFileName;
+  try
+    ForceDirectories(FDefaultDataDir);
+    FAppDb.Open(AppDbPath);
+  except
+    on E: Exception do
+    begin
+      ShowStartupError(E.Message);
+      FCancelled := True;
+      Exit;
+    end;
+  end;
+
+  DbPath := '';
+  InitialError := '';
+  if ACmdDbPath <> '' then
+  begin
+    Res := FApp.OpenExisting(ACmdDbPath);
+    if Res.Outcome <> fooOk then
+    begin
+      ShowStartupError(Res.Message);
+      FCancelled := True;
+      Exit;
+    end;
+    DbPath := FApp.CurrentPath;
+  end
+  else
+  begin
+    if FAppDb.StartupDbPath('', DbPath) then
+    begin
+      Res := FApp.OpenExisting(DbPath);
+      if Res.Outcome <> fooOk then
+      begin
+        InitialError := Res.Message;
+        DbPath := '';
+      end;
+    end;
+    if DbPath = '' then
+    begin
+      if not RunStartupDialog(Self, FApp, FDefaultDataDir, InitialError,
+        DbPath) then
+      begin
+        FCancelled := True;
+        Exit;
+      end;
+    end;
+    SvcErr := '';
+    try
+      FAppDb.RecordOpen(DbPath);
+    except
+      on E: Exception do
+        SvcErr := E.Message;
+    end;
+    if SvcErr <> '' then
+    begin
+      ShowStartupError(SvcErr);
+      FCancelled := True;
+      Exit;
+    end;
+  end;
+
+  UpdateCaption;
   InitFilters;
   FAssetsState := FGrid.GetState;
   FAssetsFocusCoin := '';
+  RefreshRecentMenu;
   Reload;
-  KeyPreview := True;
-  OnKeyDown := @FormKeyDown;
   ActiveControl := FGrid;
+  Result := True;
 end;
 
 procedure TFormMain.FormClose(Sender: TObject; var CloseAction: TCloseAction);
 begin
-  FApp.Close;
-  FApp.Free;
+  if Assigned(FApp) then
+    FApp.Close;
+end;
+
+procedure TFormMain.FormDestroy(Sender: TObject);
+begin
+  if Assigned(FApp) then
+  begin
+    FApp.Close;
+    FApp.Free;
+    FApp := nil;
+  end;
   FView.Free;
+  FView := nil;
+  FAppDb.Free;
+  FAppDb := nil;
+end;
+
+procedure TFormMain.UpdateCaption;
+begin
+  if FApp.CurrentPath <> '' then
+    Caption := Format(rsMainCaption, [ExtractFileName(FApp.CurrentPath)])
+  else
+    Caption := rsAppTitle;
+end;
+
+procedure TFormMain.RefreshRecentMenu;
+var
+  I: Integer;
+  Item: TMenuItem;
+begin
+  mnuRecent.Clear;
+  if Assigned(FAppDb) then
+    FRecentPaths := FAppDb.RecentPaths
+  else
+    FRecentPaths := nil;
+  for I := 0 to High(FRecentPaths) do
+  begin
+    Item := TMenuItem.Create(mnuRecent);
+    Item.Caption := FRecentPaths[I];
+    Item.Tag := I;
+    Item.OnClick := @RecentItemClick;
+    mnuRecent.Add(Item);
+  end;
+  mnuRecent.Enabled := Length(FRecentPaths) > 0;
+end;
+
+function TFormMain.ShowOpenDbDialog(const ATitle,
+  ADefaultDir: string): string;
+var
+  Dlg: TOpenDialog;
+begin
+  Result := '';
+  Dlg := TOpenDialog.Create(Self);
+  try
+    Dlg.Title := ATitle;
+    Dlg.Filter := rsDbFilter;
+    Dlg.InitialDir := ADefaultDir;
+    Dlg.Options := [ofFileMustExist, ofPathMustExist, ofHideReadOnly,
+      ofEnableSizing];
+    if Dlg.Execute then
+      Result := Dlg.FileName;
+  finally
+    Dlg.Free;
+  end;
+end;
+
+function TFormMain.ShowSaveDbDialog(const ATitle, ADefaultDir,
+  ADefaultName: string): string;
+var
+  Dlg: TSaveDialog;
+begin
+  Result := '';
+  Dlg := TSaveDialog.Create(Self);
+  try
+    Dlg.Title := ATitle;
+    Dlg.Filter := rsDbFilter;
+    Dlg.InitialDir := ADefaultDir;
+    Dlg.FileName := ADefaultName;
+    Dlg.DefaultExt := 'db';
+    Dlg.Options := [ofPathMustExist, ofHideReadOnly, ofEnableSizing];
+    if Dlg.Execute then
+      Result := Dlg.FileName;
+  finally
+    Dlg.Free;
+  end;
+end;
+
+procedure TFormMain.SwitchDatabase;
+begin
+  FView.BackToList;
+  SetupAssetsView;
+  FAssetsState := FGrid.GetState;
+  FAssetsFocusCoin := '';
+  InitFilters;
+  UpdateCaption;
+  RefreshRecentMenu;
+  Reload;
+  ActiveControl := FGrid;
+end;
+
+procedure TFormMain.OpenDbExecute(Sender: TObject);
+var
+  Dir, P, SvcErr: string;
+  Res: TFileOpResult;
+begin
+  if FApp.CurrentPath <> '' then
+    Dir := ExtractFileDir(FApp.CurrentPath)
+  else
+    Dir := FDefaultDataDir;
+  P := ShowOpenDbDialog(rsOpenDbTitle, Dir);
+  if P = '' then
+    Exit;
+  Res := FApp.OpenExisting(P);
+  if Res.Outcome <> fooOk then
+  begin
+    Say(Res.Message);
+    Exit;
+  end;
+  SvcErr := '';
+  try
+    FAppDb.RecordOpen(FApp.CurrentPath);
+  except
+    on E: Exception do
+      SvcErr := E.Message;
+  end;
+  SwitchDatabase;
+  if SvcErr <> '' then
+    Say(SvcErr);
+end;
+
+procedure TFormMain.NewDbExecute(Sender: TObject);
+var
+  P, SvcErr: string;
+  Res: TFileOpResult;
+begin
+  P := ShowSaveDbDialog(rsNewDbTitle, FDefaultDataDir,
+    rsDefaultNewDbName);
+  if P = '' then
+    Exit;
+  Res := FApp.CreateNew(P, False);
+  if Res.Outcome = fooOverwriteNeeded then
+  begin
+    if not ConfirmOverwriteFile(P) then
+      Exit;
+    Res := FApp.CreateNew(P, True);
+  end;
+  if Res.Outcome <> fooOk then
+  begin
+    Say(Res.Message);
+    Exit;
+  end;
+  SvcErr := '';
+  try
+    FAppDb.RecordOpen(FApp.CurrentPath);
+  except
+    on E: Exception do
+      SvcErr := E.Message;
+  end;
+  SwitchDatabase;
+  if SvcErr <> '' then
+    Say(SvcErr);
+end;
+
+procedure TFormMain.CopyDbExecute(Sender: TObject);
+var
+  Dir, P, DefName: string;
+  Res: TFileOpResult;
+begin
+  if FApp.CurrentPath = '' then
+    Exit;
+  Dir := ExtractFileDir(FApp.CurrentPath);
+  if Dir = '' then
+    Dir := FDefaultDataDir;
+  DefName := FormatDateTime(rsDefaultCopyFormat, Now);
+  P := ShowSaveDbDialog(rsCopyDbTitle, Dir, DefName);
+  if P = '' then
+    Exit;
+  Res := FApp.CopyDb(P, False);
+  if Res.Outcome = fooOverwriteNeeded then
+  begin
+    if not ConfirmOverwriteFile(P) then
+      Exit;
+    Res := FApp.CopyDb(P, True);
+  end;
+  if Res.Outcome <> fooOk then
+  begin
+    Say(Res.Message);
+    Exit;
+  end;
+  Say(Format(rsCopyDone, [P]));
+end;
+
+procedure TFormMain.MoveDbExecute(Sender: TObject);
+var
+  Dir, P, OldPath, SvcErr: string;
+  Res: TFileOpResult;
+begin
+  if FApp.CurrentPath = '' then
+    Exit;
+  OldPath := FApp.CurrentPath;
+  Dir := ExtractFileDir(OldPath);
+  if Dir = '' then
+    Dir := FDefaultDataDir;
+  P := ShowSaveDbDialog(rsMoveDbTitle, Dir, ExtractFileName(OldPath));
+  if P = '' then
+    Exit;
+  Res := FApp.MoveDb(P, False);
+  if Res.Outcome = fooOverwriteNeeded then
+  begin
+    if not ConfirmOverwriteFile(P) then
+      Exit;
+    Res := FApp.MoveDb(P, True);
+  end;
+  if Res.Outcome <> fooOk then
+  begin
+    Say(Res.Message);
+    Exit;
+  end;
+  SvcErr := '';
+  try
+    FAppDb.RecordMove(OldPath, FApp.CurrentPath);
+  except
+    on E: Exception do
+      SvcErr := E.Message;
+  end;
+  SwitchDatabase;
+  if SvcErr <> '' then
+    Say(SvcErr)
+  else if Res.Message <> '' then
+    Say(Res.Message);
+end;
+
+procedure TFormMain.RecentItemClick(Sender: TObject);
+var
+  I: Integer;
+  P, SvcErr: string;
+  Res: TFileOpResult;
+begin
+  I := TMenuItem(Sender).Tag;
+  if (I < 0) or (I > High(FRecentPaths)) then
+    Exit;
+  P := FRecentPaths[I];
+  if not FileExists(P) then
+  begin
+    SvcErr := '';
+    try
+      FAppDb.RemoveRecent(P);
+    except
+      on E: Exception do
+        SvcErr := E.Message;
+    end;
+    RefreshRecentMenu;
+    if SvcErr <> '' then
+      Say(SvcErr)
+    else
+      Say(Format(rsRecentMissing, [P]));
+    Exit;
+  end;
+  Res := FApp.OpenExisting(P);
+  if Res.Outcome <> fooOk then
+  begin
+    Say(Res.Message);
+    Exit;
+  end;
+  SvcErr := '';
+  try
+    FAppDb.RecordOpen(FApp.CurrentPath);
+  except
+    on E: Exception do
+      SvcErr := E.Message;
+  end;
+  SwitchDatabase;
+  if SvcErr <> '' then
+    Say(SvcErr);
 end;
 
 { --monitor-at=X,Y: центр рабочей области монитора, содержащего точку экрана. }
