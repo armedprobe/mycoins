@@ -120,6 +120,11 @@
         <UnitName Value="CoreCalc"/>
       </Unit>
       <Unit>
+        <Filename Value="src/core/coreview.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="CoreView"/>
+      </Unit>
+      <Unit>
         <Filename Value="src/core/corestore.pas"/>
         <IsPartOfProject Value="True"/>
         <UnitName Value="CoreStore"/>

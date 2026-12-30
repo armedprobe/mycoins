@@ -4,7 +4,7 @@ program testcore;
 
 uses
   Classes, consoletestrunner, TestCalc, TestCoinList, TestCoinGecko, TestStore,
-  TestCsvImport;
+  TestCsvImport, TestView;
 
 var
   App: TTestRunner;

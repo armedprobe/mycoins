@@ -22,12 +22,25 @@ object FormMain: TFormMain
     TabOrder = 0
     StyleOverride = 'background: var(--form-bg); border-style: none; padding: 0px;'
     Align = alTop
-    object btnBuy: TTyButton
+    object btnBack: TTyButton
       Left = 8
       Height = 32
       Top = 4
       Width = 96
       TabOrder = 0
+      Constraints.MinHeight = 27
+      Constraints.MinWidth = 65
+      BorderSpacing.Left = 8
+      BorderSpacing.Top = 4
+      BorderSpacing.Bottom = 4
+      Action = actBack
+    end
+    object btnBuy: TTyButton
+      Left = 112
+      Height = 32
+      Top = 4
+      Width = 96
+      TabOrder = 1
       Constraints.MinHeight = 27
       Constraints.MinWidth = 59
       BorderSpacing.Left = 8
@@ -37,11 +50,11 @@ object FormMain: TFormMain
       StyleClass = 'success'
     end
     object btnSell: TTyButton
-      Left = 112
+      Left = 216
       Height = 32
       Top = 4
       Width = 96
-      TabOrder = 1
+      TabOrder = 2
       Constraints.MinHeight = 27
       Constraints.MinWidth = 62
       BorderSpacing.Left = 8
@@ -51,11 +64,11 @@ object FormMain: TFormMain
       StyleClass = 'danger'
     end
     object btnDelete: TTyButton
-      Left = 216
+      Left = 320
       Height = 32
       Top = 4
       Width = 96
-      TabOrder = 2
+      TabOrder = 3
       Constraints.MinHeight = 27
       Constraints.MinWidth = 56
       BorderSpacing.Left = 8
@@ -64,11 +77,11 @@ object FormMain: TFormMain
       Action = actDelete
     end
     object btnRefresh: TTyButton
-      Left = 336
+      Left = 440
       Height = 32
       Top = 4
       Width = 96
-      TabOrder = 3
+      TabOrder = 4
       Constraints.MinHeight = 27
       Constraints.MinWidth = 66
       BorderSpacing.Left = 24
@@ -81,7 +94,7 @@ object FormMain: TFormMain
       Height = 32
       Top = 4
       Width = 128
-      TabOrder = 4
+      TabOrder = 5
       Constraints.MinHeight = 32
       BorderSpacing.Top = 4
       BorderSpacing.Right = 8
@@ -112,7 +125,7 @@ object FormMain: TFormMain
       Height = 32
       Top = 4
       Width = 100
-      TabOrder = 5
+      TabOrder = 6
       Constraints.MinHeight = 32
       BorderSpacing.Top = 4
       BorderSpacing.Right = 8
@@ -214,6 +227,11 @@ object FormMain: TFormMain
       Category = 'Файл'
       Caption = 'В&ыход'
       OnExecute = QuitExecute
+    end
+    object actBack: TAction
+      Category = 'Сделки'
+      Caption = '&Назад'
+      OnExecute = BackExecute
     end
     object actBuy: TAction
       Category = 'Сделки'

@@ -8,12 +8,14 @@ interface
 uses
   Classes, SysUtils, DateUtils, Forms, Controls, Graphics, Dialogs,
   Menus, ExtCtrls, ActnList, LCLType, Math,
+  laz.VirtualTrees,
   tyControls.Button, tyControls.ComboBox, tyControls.Panel,
   tyControls.TyLabel, tyControls.StatusBar, tyControls.Controller,
   tyControls.Types, tyControls.Dialogs,
   UINumFmt, UIGrid, UIBuyForm, UISellForm, UICsvImportForm,
   UICsvImportResult,
-  CoreTypes, CoreApp, CoreCoinList, CoreCsvImport, InfraCoinGecko, InfraNbrb;
+  CoreTypes, CoreView, CoreApp, CoreCoinList, CoreCsvImport,
+  InfraCoinGecko, InfraNbrb;
 
 type
   TFormMain = class(TForm)
@@ -21,6 +23,7 @@ type
     actOpenDb: TAction;
     actImportCsv: TAction;
     actQuit: TAction;
+    actBack: TAction;
     actBuy: TAction;
     actSell: TAction;
     actEdit: TAction;
@@ -49,6 +52,7 @@ type
     mnuHelp: TMenuItem;
     mnuAbout: TMenuItem;
     pnlTop: TTyPanel;
+    btnBack: TTyButton;
     btnBuy: TTyButton;
     btnSell: TTyButton;
     btnDelete: TTyButton;
@@ -65,6 +69,7 @@ type
     procedure NotImplemented(Sender: TObject);
     procedure actEditExecute(Sender: TObject);
     procedure actImportCsvExecute(Sender: TObject);
+    procedure BackExecute(Sender: TObject);
     procedure actBuyExecute(Sender: TObject);
     procedure actSellExecute(Sender: TObject);
     procedure actDeleteExecute(Sender: TObject);
@@ -76,28 +81,43 @@ type
     procedure cboBaseChange(Sender: TObject);
     procedure cboPortfolioChange(Sender: TObject);
     procedure actSmallBalancesExecute(Sender: TObject);
-    procedure GridGetSubCount(Sender: TObject; AItem: Integer; var ACount: Integer);
     procedure GridGetCell(Sender: TObject; const ARow: TGridRow; ACol: Integer;
       var AText: string; var AStyle: TGridStyle);
     procedure GridCompare(Sender: TObject; const A, B: TGridRow; ACol: Integer;
       var AResult: Integer);
     procedure GridDblClick(Sender: TObject);
     procedure GridKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
+    procedure FormKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
   private
     FApp: TCoreApp;
+    FView: TMainView;
     FGrid: TGridCard;
     FPositions: TPositionRows;
+    FDeals: TOpRows;
+    FDealSymbol: string;
     FPortfolios: TPortfolios;
     FDisplayRate: Double;
     FHasDisplayRate: Boolean;
+    FAssetsSortColId: Integer;
+    FAssetsSortDir: TSortDirection;
+    FAssetsSortDefault: Boolean;
+    FAssetsPage: Integer;
+    FAssetsFocusCoin: string;
     procedure PlaceOnMonitorAt(const AValue: string);
     procedure CreateGrid;
-    procedure InitColumns;
+    procedure SetupAssetsColumns;
+    procedure SetupDealsColumns;
+    procedure BuildDeals(const ACoinID: string);
+    procedure CaptureAssetsState;
+    function AssetIndexOfCoin(const ACoinID: string): Integer;
+    function DealIndexOfOp(AKind: TOpKind; AID: Int64): Integer;
+    function FocusedAssetCoin: string;
+    procedure OpenSelectedAsset;
+    procedure BackToList;
     procedure InitFilters;
     procedure Reload;
     function SelectedPortfolioID: Int64;
     function CalcCurrency: string;
-    function ResolveDefaultPortfolioID: Int64;
     function FocusedOp: TOpRow;
     procedure NewOp(AKind: TOpKind);
     procedure SetPnlCell(AValue: Double; out AText: string;
@@ -112,14 +132,24 @@ type
   end;
 
 const
-  ColTitle = 0;
-  ColType = 1;
-  ColQty = 2;
-  ColPrice = 3;
-  ColValue = 4;
-  ColInvested = 5;
-  ColPnl = 6;
-  ColPortfolio = 7;
+  { Идентификаторы колонок вида «список активов». }
+  AColCoin = 0;
+  AColQty = 1;
+  AColAvgPrice = 2;
+  AColPrice = 3;
+  AColValue = 4;
+  AColInvested = 5;
+  AColPnl = 6;
+
+  { Идентификаторы колонок вида «сделки монеты». }
+  DColDate = 0;
+  DColType = 1;
+  DColCoin = 2;
+  DColQty = 3;
+  DColPrice = 4;
+  DColAmount = 5;
+  DColPnl = 6;
+  DColPortfolio = 7;
 
   Dash = '—';
 
@@ -141,7 +171,8 @@ resourcestring
   rsCoinsError = 'Загрузка монет: %s';
   rsCoinsImported = 'Загружено монет: %d';
   rsNotImplemented = 'Ещё не реализовано: %s';
-  rsStatusSummary = 'Позиций %d · Вложено %s · Стоимость %s · P&L %s';
+  rsStatusAssets = 'Активов %d · Инвестировано %s · Стоимость %s · P&L %s';
+  rsStatusDeals = 'Сделок %d · Инвестировано %s · Стоимость %s · P&L %s';
   rsConfirmDelete = 'Удалить %s %s от %s?';
   rsConfirmTitle = 'Подтверждение';
   rsYes = 'Да';
@@ -192,6 +223,7 @@ begin
     '--form-bg', TyRGB(244, 245, 247)));
 
   FApp := TCoreApp.Create;
+  FView := TMainView.Create;
   DBPath := Application.GetOptionValue('db');
   if DBPath = '' then
   begin
@@ -206,9 +238,16 @@ begin
     PlaceOnMonitorAt(Application.GetOptionValue('monitor-at'));
 
   CreateGrid;
-  InitColumns;
+  SetupAssetsColumns;
   InitFilters;
+  FAssetsSortColId := AColInvested;
+  FAssetsSortDir := sdDescending;
+  FAssetsSortDefault := True;
+  FAssetsPage := 0;
+  FAssetsFocusCoin := '';
   Reload;
+  KeyPreview := True;
+  OnKeyDown := @FormKeyDown;
   ActiveControl := FGrid;
 end;
 
@@ -216,6 +255,7 @@ procedure TFormMain.FormClose(Sender: TObject; var CloseAction: TCloseAction);
 begin
   FApp.Close;
   FApp.Free;
+  FView.Free;
 end;
 
 { --monitor-at=X,Y: центр рабочей области монитора, содержащего точку экрана. }
@@ -252,23 +292,41 @@ begin
   FGrid.BorderSpacing.Right := 16;
   FGrid.BorderSpacing.Bottom := 16;
   FGrid.TabOrder := 1;
-  FGrid.OnGetSubCount := @GridGetSubCount;
   FGrid.OnGetCell := @GridGetCell;
   FGrid.OnCompare := @GridCompare;
   FGrid.OnDblClick := @GridDblClick;
   FGrid.OnKeyDown := @GridKeyDown;
 end;
 
-procedure TFormMain.InitColumns;
+procedure TFormMain.SetupAssetsColumns;
 begin
-  FGrid.AddColumn(ColTitle, 'Монета / сделка', 190, taLeftJustify, gkText);
-  FGrid.AddColumn(ColType, 'Тип', 96, taLeftJustify, gkText);
-  FGrid.AddColumn(ColQty, 'Количество', 110, taRightJustify, gkText);
-  FGrid.AddColumn(ColPrice, 'Цена', 120, taRightJustify, gkText);
-  FGrid.AddColumn(ColValue, 'Стоимость', 120, taRightJustify, gkText);
-  FGrid.AddColumn(ColInvested, 'Инвестировано', 140, taRightJustify, gkText);
-  FGrid.AddColumn(ColPnl, 'PNL', 110, taRightJustify, gkBadge);
-  FGrid.AddColumn(ColPortfolio, 'Портфель', 120, taLeftJustify, gkText);
+  FGrid.ClearColumns;
+  FGrid.RowAsGroup := True;
+  FGrid.AddColumn(AColCoin, 'Монета', 190, taLeftJustify, gkText);
+  FGrid.AddColumn(AColQty, 'Количество', 110, taRightJustify, gkText);
+  FGrid.AddColumn(AColAvgPrice, 'Цена входа', 150, taRightJustify, gkText);
+  FGrid.AddColumn(AColPrice, 'Цена', 120, taRightJustify, gkText);
+  FGrid.AddColumn(AColValue, 'Стоимость', 120, taRightJustify, gkText);
+  FGrid.AddColumn(AColInvested, 'Инвестировано', 150, taRightJustify, gkText);
+  FGrid.AddColumn(AColPnl, 'PNL', 110, taRightJustify, gkBadge);
+  FGrid.SetDefaultSort(AColInvested, sdDescending);
+  FGrid.ApplyDefaultSort;
+end;
+
+procedure TFormMain.SetupDealsColumns;
+begin
+  FGrid.ClearColumns;
+  FGrid.RowAsGroup := False;
+  FGrid.AddColumn(DColDate, 'Дата', 150, taLeftJustify, gkText);
+  FGrid.AddColumn(DColType, 'Тип', 96, taLeftJustify, gkText);
+  FGrid.AddColumn(DColCoin, 'Монета', 100, taLeftJustify, gkText);
+  FGrid.AddColumn(DColQty, 'Количество', 110, taRightJustify, gkText);
+  FGrid.AddColumn(DColPrice, 'Цена сделки', 130, taRightJustify, gkText);
+  FGrid.AddColumn(DColAmount, 'Стоимость сделки', 150, taRightJustify, gkText);
+  FGrid.AddColumn(DColPnl, 'PNL', 110, taRightJustify, gkBadge);
+  FGrid.AddColumn(DColPortfolio, 'Портфель', 130, taLeftJustify, gkText);
+  FGrid.SetDefaultSort(DColDate, sdDescending);
+  FGrid.ApplyDefaultSort;
 end;
 
 procedure TFormMain.InitFilters;
@@ -325,20 +383,158 @@ begin
     Result := DefaultCalcCur;
 end;
 
-function TFormMain.ResolveDefaultPortfolioID: Int64;
+function TFormMain.AssetIndexOfCoin(const ACoinID: string): Integer;
+var
+  I: Integer;
 begin
-  Result := SelectedPortfolioID;
-  if Result = 0 then
-    Result := FApp.DefaultPortfolioID;
+  Result := -1;
+  if ACoinID = '' then
+    Exit;
+  for I := 0 to High(FPositions) do
+    if FPositions[I].CoinID = ACoinID then
+      Exit(I);
+end;
+
+function TFormMain.DealIndexOfOp(AKind: TOpKind; AID: Int64): Integer;
+var
+  I: Integer;
+begin
+  Result := -1;
+  if AID = 0 then
+    Exit;
+  for I := 0 to High(FDeals) do
+    if (FDeals[I].Kind = AKind) and (FDeals[I].ID = AID) then
+      Exit(I);
+end;
+
+function TFormMain.FocusedAssetCoin: string;
+var
+  Row: TGridRow;
+begin
+  Result := '';
+  if FView.Mode <> vmAssets then
+    Exit;
+  Row := FGrid.FocusedRow;
+  if (Row.Item >= 0) and (Row.Item <= High(FPositions)) then
+    Result := FPositions[Row.Item].CoinID;
+end;
+
+procedure TFormMain.CaptureAssetsState;
+begin
+  FAssetsSortColId := FGrid.SortColumnId;
+  FAssetsSortDir := FGrid.SortDirection;
+  FAssetsSortDefault := FGrid.SortIsDefault;
+  FAssetsPage := FGrid.Page;
+  FAssetsFocusCoin := FocusedAssetCoin;
+end;
+
+procedure TFormMain.BuildDeals(const ACoinID: string);
+var
+  PosIdx, I, J: Integer;
+  Op: TOpRow;
+begin
+  FDeals := nil;
+  FDealSymbol := '';
+  PosIdx := AssetIndexOfCoin(ACoinID);
+  if PosIdx < 0 then
+    Exit;
+  FDealSymbol := UpperCase(FPositions[PosIdx].Symbol);
+  for I := 0 to High(FPositions[PosIdx].Ops) do
+  begin
+    Op := FPositions[PosIdx].Ops[I];
+    SetLength(FDeals, Length(FDeals) + 1);
+    J := High(FDeals);
+    while (J > 0) and (FDeals[J - 1].OccurredOn < Op.OccurredOn) do
+    begin
+      FDeals[J] := FDeals[J - 1];
+      Dec(J);
+    end;
+    FDeals[J] := Op;
+  end;
+end;
+
+procedure TFormMain.OpenSelectedAsset;
+var
+  Row: TGridRow;
+  Coin: string;
+begin
+  if FView.Mode <> vmAssets then
+    Exit;
+  Row := FGrid.FocusedRow;
+  if (Row.Item < 0) or (Row.Item > High(FPositions)) then
+    Exit;
+  Coin := FPositions[Row.Item].CoinID;
+  CaptureAssetsState;
+  FView.OpenCoin(Coin);
+  BuildDeals(Coin);
+  SetupDealsColumns;
+  FGrid.LoadItems(Length(FDeals));
+  UpdateStatus;
+  FGrid.SetFocus;
+end;
+
+procedure TFormMain.BackToList;
+var
+  Index: Integer;
+begin
+  if FView.Mode <> vmCoinDeals then
+    Exit;
+  FView.BackToList;
+  SetupAssetsColumns;
+  FGrid.LoadItems(Length(FPositions));
+  if FAssetsSortColId >= 0 then
+    FGrid.SortByColumnId(FAssetsSortColId, FAssetsSortDir, FAssetsSortDefault);
+  FGrid.SelectPage(FAssetsPage);
+  Index := AssetIndexOfCoin(FAssetsFocusCoin);
+  if Index >= 0 then
+    FGrid.FocusItem(Index);
+  UpdateStatus;
+  FGrid.SetFocus;
 end;
 
 procedure TFormMain.Reload;
 var
   All: TPositionRows;
   Threshold: Double;
-  I: Integer;
+  I, Index: Integer;
   Rate: Int64;
+  OldMode: TMainViewMode;
+  Reason: string;
+  DealSortCol: Integer;
+  DealSortDir: TSortDirection;
+  DealSortDefault: Boolean;
+  DealPage: Integer;
+  FocusOp: TOpRow;
+  HasDealFocus: Boolean;
+  SavedAssetsSortCol, SavedAssetsPage: Integer;
+  SavedAssetsSortDir: TSortDirection;
+  SavedAssetsSortDefault: Boolean;
+  SavedAssetsFocus: string;
 begin
+  OldMode := FView.Mode;
+  DealSortCol := -1;
+  DealSortDir := sdAscending;
+  DealSortDefault := True;
+  DealPage := 0;
+  HasDealFocus := False;
+  FocusOp := Default(TOpRow);
+  if OldMode = vmAssets then
+    CaptureAssetsState
+  else
+  begin
+    DealSortCol := FGrid.SortColumnId;
+    DealSortDir := FGrid.SortDirection;
+    DealSortDefault := FGrid.SortIsDefault;
+    DealPage := FGrid.Page;
+    FocusOp := FocusedOp;
+    HasDealFocus := FocusOp.ID <> 0;
+  end;
+  SavedAssetsSortCol := FAssetsSortColId;
+  SavedAssetsSortDir := FAssetsSortDir;
+  SavedAssetsSortDefault := FAssetsSortDefault;
+  SavedAssetsPage := FAssetsPage;
+  SavedAssetsFocus := FAssetsFocusCoin;
+
   All := FApp.GetPositions(SelectedPortfolioID, DefaultBaseCur);
   FHasDisplayRate := True;
   FDisplayRate := 1;
@@ -358,8 +554,49 @@ begin
       SetLength(FPositions, Length(FPositions) + 1);
       FPositions[High(FPositions)] := All[I];
     end;
-  FGrid.LoadItems(Length(FPositions));
-  UpdateStatus;
+
+  FView.Reconcile(FPositions, Reason);
+  if FView.Mode = vmCoinDeals then
+  begin
+    BuildDeals(FView.CoinID);
+    FGrid.LoadItems(Length(FDeals));
+    if DealSortCol >= 0 then
+      FGrid.SortByColumnId(DealSortCol, DealSortDir, DealSortDefault);
+    FGrid.SelectPage(DealPage);
+    if HasDealFocus then
+    begin
+      Index := DealIndexOfOp(FocusOp.Kind, FocusOp.ID);
+      if Index >= 0 then
+        FGrid.FocusItem(Index);
+    end;
+    UpdateStatus;
+  end
+  else
+  begin
+    if OldMode = vmCoinDeals then
+    begin
+      SetupAssetsColumns;
+      FGrid.LoadItems(Length(FPositions));
+      if SavedAssetsSortCol >= 0 then
+        FGrid.SortByColumnId(SavedAssetsSortCol, SavedAssetsSortDir,
+          SavedAssetsSortDefault);
+      FGrid.SelectPage(SavedAssetsPage);
+      Index := AssetIndexOfCoin(SavedAssetsFocus);
+      if Index >= 0 then
+        FGrid.FocusItem(Index);
+    end
+    else
+    begin
+      FGrid.LoadItems(Length(FPositions));
+      FGrid.SelectPage(SavedAssetsPage);
+      Index := AssetIndexOfCoin(SavedAssetsFocus);
+      if Index >= 0 then
+        FGrid.FocusItem(Index);
+    end;
+    UpdateStatus;
+  end;
+  if Reason <> '' then
+    Say(Reason);
 end;
 
 function TFormMain.FocusedOp: TOpRow;
@@ -367,8 +604,9 @@ var
   Row: TGridRow;
 begin
   Row := FGrid.FocusedRow;
-  if Row.Sub >= 0 then
-    Result := FPositions[Row.Item].Ops[Row.Sub]
+  if (FView.Mode = vmCoinDeals) and (Row.Sub < 0)
+    and (Row.Item >= 0) and (Row.Item <= High(FDeals)) then
+    Result := FDeals[Row.Item]
   else
     Result := Default(TOpRow);
 end;
@@ -377,6 +615,7 @@ procedure TFormMain.NewOp(AKind: TOpKind);
 var
   Op: TOpRow;
   Saved: Boolean;
+  Coin, CoinArg: string;
 begin
   Op := Default(TOpRow);
   Op.Kind := AKind;
@@ -384,10 +623,17 @@ begin
   Op.CurID := DefaultBaseCur;
   Op.BaseCurID := DefaultBaseCur;
   Op.Rate := OneRate;
+  Op.PortfolioID := SelectedPortfolioID;
+  CoinArg := '';
+  if FView.Mode = vmAssets then
+    CoinArg := FocusedAssetCoin;
+  Coin := FView.PrefillCoin(CoinArg);
+  if Coin <> '' then
+    Op.CoinID := Coin;
   if AKind = okBuy then
-    Saved := EditBuy(Self, FApp, Op, ResolveDefaultPortfolioID)
+    Saved := EditBuy(Self, FApp, Op)
   else
-    Saved := EditSell(Self, FApp, Op, nil, ResolveDefaultPortfolioID);
+    Saved := EditSell(Self, FApp, Op, nil);
   if Saved then
     Reload;
 end;
@@ -421,6 +667,11 @@ begin
   NewOp(okBuy);
 end;
 
+procedure TFormMain.BackExecute(Sender: TObject);
+begin
+  BackToList;
+end;
+
 procedure TFormMain.actSellExecute(Sender: TObject);
 begin
   NewOp(okSell);
@@ -438,12 +689,12 @@ begin
     Exit;
   Picks := nil;
   if Op.Kind = okBuy then
-    Saved := EditBuy(Self, FApp, Op, ResolveDefaultPortfolioID)
+    Saved := EditBuy(Self, FApp, Op)
   else
   begin
     if not FApp.GetSale(Op.ID, S, Picks) then
       Exit;
-    Saved := EditSell(Self, FApp, Op, Picks, ResolveDefaultPortfolioID);
+    Saved := EditSell(Self, FApp, Op, Picks);
   end;
   if Saved then
     Reload;
@@ -589,20 +840,23 @@ end;
 
 procedure TFormMain.ActionsUpdate(AAction: TBasicAction; var Handled: Boolean);
 var
+  InDeals: Boolean;
   OnOp: Boolean;
 begin
+  if FView = nil then
+  begin
+    Handled := False;
+    Exit;
+  end;
+  InDeals := FView.Mode = vmCoinDeals;
   OnOp := FocusedRowIsOp;
   if AAction = actEdit then
     actEdit.Enabled := OnOp
   else if AAction = actDelete then
-    actDelete.Enabled := OnOp;
+    actDelete.Enabled := OnOp
+  else if AAction = actBack then
+    actBack.Enabled := InDeals;
   Handled := True;
-end;
-
-procedure TFormMain.GridGetSubCount(Sender: TObject; AItem: Integer;
-  var ACount: Integer);
-begin
-  ACount := Length(FPositions[AItem].Ops);
 end;
 
 procedure TFormMain.GridCompare(Sender: TObject; const A, B: TGridRow;
@@ -610,40 +864,45 @@ procedure TFormMain.GridCompare(Sender: TObject; const A, B: TGridRow;
 var
   CoinA, CoinB: TPositionRow;
   OpA, OpB: TOpRow;
+  QuoteA, QuoteB: Double;
 begin
-  if A.Sub < 0 then
+  AResult := 0;
+  if FView.Mode = vmAssets then
   begin
     CoinA := FPositions[A.Item];
     CoinB := FPositions[B.Item];
     case ACol of
-      ColTitle: AResult := CompareText(CoinA.Symbol, CoinB.Symbol);
-      ColType: AResult := 0;
-      ColQty: AResult := CompareValue(CoinA.Qty, CoinB.Qty);
-      ColPrice: AResult := CompareValue(CoinA.AvgPrice, CoinB.AvgPrice);
-      ColValue: AResult := CompareValue(CoinA.Value, CoinB.Value);
-      ColInvested: AResult := CompareValue(CoinA.Cost, CoinB.Cost);
-      ColPnl: AResult := CompareValue(CoinA.PnL, CoinB.PnL);
-      ColPortfolio: AResult := 0;
+      AColCoin: AResult := CompareText(CoinA.Symbol, CoinB.Symbol);
+      AColQty: AResult := CompareValue(CoinA.Qty, CoinB.Qty);
+      AColAvgPrice: AResult := CompareValue(CoinA.AvgPrice, CoinB.AvgPrice);
+      AColPrice:
+        begin
+          QuoteA := 0;
+          QuoteB := 0;
+          if CoinA.HasQuote then
+            QuoteA := CoinA.Quote;
+          if CoinB.HasQuote then
+            QuoteB := CoinB.Quote;
+          AResult := CompareValue(QuoteA, QuoteB);
+        end;
+      AColValue: AResult := CompareValue(CoinA.Value, CoinB.Value);
+      AColInvested: AResult := CompareValue(CoinA.Cost, CoinB.Cost);
+      AColPnl: AResult := CompareValue(CoinA.PnL, CoinB.PnL);
     end;
     Exit;
   end;
 
-  OpA := FPositions[A.Item].Ops[A.Sub];
-  OpB := FPositions[B.Item].Ops[B.Sub];
+  OpA := FDeals[A.Item];
+  OpB := FDeals[B.Item];
   case ACol of
-    ColTitle:
-      begin
-        AResult := CompareText(OpA.OccurredOn, OpB.OccurredOn);
-        if AResult = 0 then
-          AResult := CompareValue(Ord(OpA.Kind), Ord(OpB.Kind));
-      end;
-    ColType: AResult := CompareText(OpKindName[OpA.Kind], OpKindName[OpB.Kind]);
-    ColQty: AResult := CompareValue(OpA.Qty, OpB.Qty);
-    ColPrice: AResult := CompareValue(OpA.Price, OpB.Price);
-    ColValue: AResult := CompareValue(OpA.Amount, OpB.Amount);
-    ColInvested: AResult := CompareValue(OpA.Amount, OpB.Amount);
-    ColPnl: AResult := CompareValue(OpA.PnL, OpB.PnL);
-    ColPortfolio: AResult := CompareText(OpA.PortfolioName, OpB.PortfolioName);
+    DColDate: AResult := CompareText(OpA.OccurredOn, OpB.OccurredOn);
+    DColType: AResult := CompareText(OpKindName[OpA.Kind], OpKindName[OpB.Kind]);
+    DColCoin: AResult := CompareText(OpA.CoinID, OpB.CoinID);
+    DColQty: AResult := CompareValue(OpA.Qty, OpB.Qty);
+    DColPrice: AResult := CompareValue(OpA.Price, OpB.Price);
+    DColAmount: AResult := CompareValue(OpA.Amount, OpB.Amount);
+    DColPnl: AResult := CompareValue(OpA.PnL, OpB.PnL);
+    DColPortfolio: AResult := CompareText(OpA.PortfolioName, OpB.PortfolioName);
   end;
 end;
 
@@ -653,63 +912,54 @@ var
   Coin: TPositionRow;
   Op: TOpRow;
 begin
-  Coin := FPositions[ARow.Item];
-  if ARow.Sub < 0 then
+  if FView.Mode = vmAssets then
   begin
+    Coin := FPositions[ARow.Item];
     case ACol of
-      ColTitle: AText := UpperCase(Coin.Symbol);
-      ColType: AText := '';
-      ColQty: AText := FmtQty(Coin.Qty);
-      ColPrice:
-        if FHasDisplayRate then
-          AText := FmtMoney(Coin.AvgPrice * FDisplayRate)
+      AColCoin: AText := UpperCase(Coin.Symbol);
+      AColQty: AText := FmtQty(Coin.Qty);
+      AColAvgPrice:
+        if (Coin.Qty > 0) and FHasDisplayRate then
+          AText := FmtPriceValue(Coin.AvgPrice * FDisplayRate)
         else
           SetMissingCell(AText, AStyle);
-      ColValue:
+      AColPrice:
+        if FHasDisplayRate and Coin.HasQuote then
+          AText := FmtPriceValue(Coin.Quote * FDisplayRate)
+        else
+          SetMissingCell(AText, AStyle);
+      AColValue:
         if FHasDisplayRate and Coin.HasQuote then
           AText := FmtMoney(Coin.Value * FDisplayRate)
         else
           SetMissingCell(AText, AStyle);
-      ColInvested:
+      AColInvested:
         if FHasDisplayRate then
           AText := FmtMoney(Coin.Cost * FDisplayRate)
         else
           SetMissingCell(AText, AStyle);
-      ColPnl:
+      AColPnl:
         if FHasDisplayRate and Coin.HasQuote then
           SetPnlCell(Coin.PnL * FDisplayRate, AText, AStyle)
         else
           SetMissingCell(AText, AStyle);
-      ColPortfolio: AText := '';
     end;
     Exit;
   end;
 
-  Op := Coin.Ops[ARow.Sub];
+  Op := FDeals[ARow.Item];
   case ACol of
-    ColTitle:
-      begin
-        AText := Op.OccurredOn;
-      end;
-    ColType: AText := OpKindName[Op.Kind];
-    ColQty: AText := FmtQty(Op.Qty);
-    ColPrice: AText := FmtPrice(Op.Price);
-    ColValue:
+    DColDate: AText := Op.OccurredOn;
+    DColType: AText := OpKindName[Op.Kind];
+    DColCoin: AText := FDealSymbol;
+    DColQty: AText := FmtQty(Op.Qty);
+    DColPrice: AText := FmtPrice(Op.Price);
+    DColAmount:
       if FHasDisplayRate then
         AText := FmtMoney(Op.Amount * FDisplayRate)
       else
         SetMissingCell(AText, AStyle);
-    ColInvested:
-      if Op.Kind = okBuy then
-      begin
-        if FHasDisplayRate then
-          AText := FmtMoney(Op.Amount * FDisplayRate)
-        else
-          SetMissingCell(AText, AStyle);
-      end
-      else
-        SetMissingCell(AText, AStyle);
-    ColPnl:
+    DColPnl:
       if Op.Kind = okSell then
       begin
         if FHasDisplayRate then
@@ -718,8 +968,11 @@ begin
           SetMissingCell(AText, AStyle);
       end
       else
-        SetMissingCell(AText, AStyle);
-    ColPortfolio: AText := Op.PortfolioName;
+      begin
+        AText := '';
+        AStyle := gsNormal;
+      end;
+    DColPortfolio: AText := Op.PortfolioName;
   end;
 end;
 
@@ -759,28 +1012,60 @@ end;
 
 procedure TFormMain.UpdateStatus;
 var
-  I: Integer;
+  I, PosIdx: Integer;
+  AnyQuote: Boolean;
   Cost, Value, PnL: Double;
 begin
+  if FView.Mode = vmCoinDeals then
+  begin
+    PosIdx := AssetIndexOfCoin(FView.CoinID);
+    Cost := 0;
+    Value := 0;
+    PnL := 0;
+    AnyQuote := False;
+    if PosIdx >= 0 then
+    begin
+      Cost := FPositions[PosIdx].Cost;
+      AnyQuote := FPositions[PosIdx].HasQuote;
+      Value := FPositions[PosIdx].Value;
+      PnL := FPositions[PosIdx].PnL;
+    end;
+    if AnyQuote then
+      sbMain.SimpleText := Format(rsStatusDeals,
+        [Length(FDeals), DisplayMoney(Cost), DisplayMoney(Value),
+         DisplayPnl(PnL)])
+    else
+      sbMain.SimpleText := Format(rsStatusDeals,
+        [Length(FDeals), DisplayMoney(Cost), Dash, Dash]);
+    Exit;
+  end;
+
   Cost := 0;
   Value := 0;
   PnL := 0;
+  AnyQuote := False;
   for I := 0 to High(FPositions) do
   begin
     Cost := Cost + FPositions[I].Cost;
     if FPositions[I].HasQuote then
     begin
+      AnyQuote := True;
       Value := Value + FPositions[I].Value;
       PnL := PnL + FPositions[I].PnL;
     end;
   end;
-  sbMain.SimpleText := Format(rsStatusSummary,
-    [Length(FPositions), DisplayMoney(Cost), DisplayMoney(Value), DisplayPnl(PnL)]);
+  if (Length(FPositions) > 0) and not AnyQuote then
+    sbMain.SimpleText := Format(rsStatusAssets,
+      [Length(FPositions), DisplayMoney(Cost), Dash, Dash])
+  else
+    sbMain.SimpleText := Format(rsStatusAssets,
+      [Length(FPositions), DisplayMoney(Cost), DisplayMoney(Value),
+       DisplayPnl(PnL)]);
 end;
 
 function TFormMain.FocusedRowIsOp: Boolean;
 begin
-  Result := FGrid.FocusedRow.Sub >= 0;
+  Result := FocusedOp.ID <> 0;
 end;
 
 procedure TFormMain.Say(const Msg: string);
@@ -790,7 +1075,10 @@ end;
 
 procedure TFormMain.GridDblClick(Sender: TObject);
 begin
-  actEdit.Execute;
+  if FView.Mode = vmAssets then
+    OpenSelectedAsset
+  else
+    actEdit.Execute;
 end;
 
 procedure TFormMain.GridKeyDown(Sender: TObject; var Key: Word;
@@ -798,7 +1086,20 @@ procedure TFormMain.GridKeyDown(Sender: TObject; var Key: Word;
 begin
   if (Key = VK_RETURN) and (Shift = []) then
   begin
-    actEdit.Execute;
+    if FView.Mode = vmAssets then
+      OpenSelectedAsset
+    else
+      actEdit.Execute;
+    Key := 0;
+  end;
+end;
+
+procedure TFormMain.FormKeyDown(Sender: TObject; var Key: Word;
+  Shift: TShiftState);
+begin
+  if (Key = VK_ESCAPE) and (Shift = []) and (FView.Mode = vmCoinDeals) then
+  begin
+    BackToList;
     Key := 0;
   end;
 end;

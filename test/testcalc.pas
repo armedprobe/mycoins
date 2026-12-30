@@ -17,6 +17,7 @@ type
     procedure TestDeductedCostFull;
     procedure TestSaleRevenue;
     procedure TestBuildPositions;
+    procedure TestBuildPositionsZeroBalance;
   end;
 
 implementation
@@ -129,8 +130,61 @@ begin
   AssertEquals('одна позиция', 1, Length(Pos));
   AssertEquals('остаток qty', Int64(50000000), Pos[0].Qty);
   AssertClose(25000.0, Pos[0].Cost, 'остаток себестоимости');
+  AssertClose(50000.0, Pos[0].AvgPrice, 'цена входа остатка');
   AssertEquals('две операции', 2, Length(Pos[0].Ops));
   AssertClose(5000.0, Pos[0].Ops[1].PnL, 'P&L продажи');
+end;
+
+procedure TTestCalc.TestBuildPositionsZeroBalance;
+var
+  P: TPurchases;
+  S: TSales;
+  U: TLotUsages;
+  Ports: TPortfolios;
+  Coins: TCoinRefs;
+  Quotes: TQuotes;
+  Pos: TPositionRows;
+  Prt: TPortfolio;
+  C: TCoinRef;
+begin
+  SetLength(P, 1);
+  P[0] := Buy(100000000, 5000000000000); // 1 BTC @ 50000
+
+  SetLength(S, 1);
+  S[0] := Default(TSale);
+  S[0].ID := 1;
+  S[0].PortfolioID := 1;
+  S[0].CoinID := 'bitcoin';
+  S[0].OccurredOn := '2024-02-01 00:00';
+  S[0].CurID := 'usd';
+  S[0].BaseCurID := 'usd';
+  S[0].Rate := OneRate;
+  S[0].Qty := 100000000;
+  S[0].Price := 6000000000000;
+
+  SetLength(U, 1);
+  U[0].SaleID := 1;
+  U[0].PurchaseID := 1;
+  U[0].Qty := 100000000;
+
+  Prt.ID := 1;
+  Prt.Name := 'Основной';
+  SetLength(Ports, 1);
+  Ports[0] := Prt;
+
+  C.ID := 'bitcoin';
+  C.Symbol := 'btc';
+  C.Name := 'Bitcoin';
+  SetLength(Coins, 1);
+  Coins[0] := C;
+
+  Quotes := nil;
+
+  BuildPositions(P, S, U, Ports, Coins, Quotes, 'usd', Pos);
+
+  AssertEquals('остаток qty', Int64(0), Pos[0].Qty);
+  AssertClose(0.0, Pos[0].Cost, 'себестоимость нулевого остатка');
+  AssertClose(0.0, Pos[0].AvgPrice, 'цена входа нулевого остатка');
 end;
 
 initialization

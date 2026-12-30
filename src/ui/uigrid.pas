@@ -66,6 +66,10 @@ type
     FWheel: Integer;
     FLoading: Boolean;
     FPruning: Boolean;
+    FRowAsGroup: Boolean;
+    FDefaultSortColId: Integer;
+    FDefaultSortDir: TSortDirection;
+    FSortIsDefault: Boolean;
     FOnGetSubCount: TGridGetSubCountEvent;
     FOnGetCell: TGridGetCellEvent;
     FOnCompare: TGridCompareEvent;
@@ -93,7 +97,12 @@ type
     procedure FocusRow(ANode: PVirtualNode; AShift: TShiftState);
     procedure PruneSelection;
     procedure UpdateFooter;
-    procedure SortBy(AColumn: TColumnIndex; ADir: TSortDirection);
+    procedure SortBy(AColumn: TColumnIndex; ADir: TSortDirection;
+      AIsDefault: Boolean);
+    function ColumnIndexOf(AColId: Integer): TColumnIndex;
+    function GetSortColumnId: Integer;
+    function GetSortDirection: TSortDirection;
+    procedure SetRowAsGroup(AValue: Boolean);
     procedure ResetColumns;
 
     procedure TreeInitNode(Sender: TBaseVirtualTree; ParentNode, Node: PVirtualNode;
@@ -154,14 +163,27 @@ type
 
     procedure AddColumn(AColId: Integer; const ACaption: string; AWidth: Integer;
       AAlignment: TAlignment; AKind: TGridCellKind);
+    { Убрать все колонки и строки перед сменой вида. }
+    procedure ClearColumns;
+    { Сортировка по умолчанию для текущего набора колонок. }
+    procedure SetDefaultSort(AColId: Integer; ADir: TSortDirection);
+    procedure SortByColumnId(AColId: Integer; ADir: TSortDirection;
+      AIsDefault: Boolean);
+    procedure ApplyDefaultSort;
     { Перечитать данные: строк первого уровня ACount. Раскрытые строки, строка
       в фокусе и сортировка сохраняются по индексам модели. }
     procedure LoadItems(ACount: Integer);
+    procedure SelectPage(APage: Integer);
+    procedure FocusItem(AItem: Integer);
     function FocusedRow: TGridRow;
     function SelectedCount: Integer;
 
     property Page: Integer read FPage;
     property PageCount: Integer read GetPageCount;
+    property SortColumnId: Integer read GetSortColumnId;
+    property SortDirection: TSortDirection read GetSortDirection;
+    property SortIsDefault: Boolean read FSortIsDefault;
+    property RowAsGroup: Boolean read FRowAsGroup write SetRowAsGroup;
   published
     property Align;
     property Anchors;
@@ -205,6 +227,10 @@ begin
   ParentBackground := False;
   Color := clGridLine;
   FMenuCol := -1;
+  FRowAsGroup := True;
+  FDefaultSortColId := -1;
+  FDefaultSortDir := sdAscending;
+  FSortIsDefault := True;
 
   FFooter := TPanel.Create(Self);
   FFooter.Parent := Self;
@@ -281,7 +307,7 @@ begin
   FMenu := TPopupMenu.Create(Self);
   NewMenuItem('Сортировать по возрастанию', MenuItemSortAsc);
   NewMenuItem('Сортировать по убыванию', MenuItemSortDesc);
-  FMenuUnsort := NewMenuItem('Сбросить сортировку', MenuItemUnsort);
+  FMenuUnsort := NewMenuItem('Сортировка по умолчанию', MenuItemUnsort);
   NewMenuItem('-', -1);
   FMenuHide := NewMenuItem('Скрыть колонку', MenuItemHide);
   NewMenuItem('Сбросить набор колонок', MenuItemReset);
@@ -341,6 +367,65 @@ begin
   SetLength(FDefaults, N + 1);
   FDefaults[N].Width := Col.Width;
   FDefaults[N].Kind := AKind;
+end;
+
+procedure TGridCard.ClearColumns;
+begin
+  FTree.BeginUpdate;
+  try
+    FTree.Header.Columns.Clear;
+    FTree.Clear;
+  finally
+    FTree.EndUpdate;
+  end;
+  FDefaults := nil;
+  FTree.Header.MainColumn := NoColumn;
+  FTree.Header.AutoSizeIndex := NoColumn;
+  FTree.Header.SortColumn := NoColumn;
+  FTree.Header.SortDirection := sdAscending;
+  FSortIsDefault := True;
+  FPage := 0;
+  FVis := nil;
+  FPageStart := nil;
+  UpdateFooter;
+end;
+
+procedure TGridCard.SetDefaultSort(AColId: Integer; ADir: TSortDirection);
+begin
+  FDefaultSortColId := AColId;
+  FDefaultSortDir := ADir;
+end;
+
+function TGridCard.ColumnIndexOf(AColId: Integer): TColumnIndex;
+var
+  I: Integer;
+begin
+  for I := 0 to FTree.Header.Columns.Count - 1 do
+    if FTree.Header.Columns[I].Tag = AColId then
+      Exit(TColumnIndex(I));
+  Result := NoColumn;
+end;
+
+function TGridCard.GetSortColumnId: Integer;
+begin
+  if FTree.Header.SortColumn > NoColumn then
+    Result := ColIdOf(FTree.Header.SortColumn)
+  else
+    Result := -1;
+end;
+
+function TGridCard.GetSortDirection: TSortDirection;
+begin
+  Result := FTree.Header.SortDirection;
+end;
+
+procedure TGridCard.SetRowAsGroup(AValue: Boolean);
+begin
+  if FRowAsGroup = AValue then
+    Exit;
+  FRowAsGroup := AValue;
+  if FTree <> nil then
+    FTree.Invalidate;
 end;
 
 function TGridCard.ColIdOf(AColumn: TColumnIndex): Integer;
@@ -410,6 +495,30 @@ begin
   Repaginate(Node);
   if Node <> nil then
     FocusRow(Node, []);
+end;
+
+procedure TGridCard.SelectPage(APage: Integer);
+begin
+  GoPage(APage, False);
+end;
+
+procedure TGridCard.FocusItem(AItem: Integer);
+var
+  Row: TGridRow;
+  Node: PVirtualNode;
+  Index: Integer;
+begin
+  Row.Item := AItem;
+  Row.Sub := -1;
+  Node := FindNode(Row);
+  if Node = nil then
+    Exit;
+  Index := IndexOfVis(Node);
+  if Index < 0 then
+    Exit;
+  FPage := PageOfIndex(Index);
+  ApplyPage;
+  FocusRow(Node, []);
 end;
 
 function TGridCard.FindNode(const ARow: TGridRow): PVirtualNode;
@@ -560,7 +669,7 @@ procedure TGridCard.TreeBeforeItemErase(Sender: TBaseVirtualTree; TargetCanvas: 
   Node: PVirtualNode; const ItemRect: TRect; var ItemColor: TColor;
   var EraseAction: TItemEraseAction);
 begin
-  if (FTree.GetNodeLevel(Node) = 0) or (Node = FTree.HotNode) then
+  if ((FTree.GetNodeLevel(Node) = 0) and FRowAsGroup) or (Node = FTree.HotNode) then
     ItemColor := clGridHover
   else
     ItemColor := clGridCard;
@@ -749,12 +858,12 @@ begin
     FMenu.PopUp(P.X, P.Y);
     Exit;
   end;
-  if FTree.Header.SortColumn <> HitInfo.Column then
-    SortBy(HitInfo.Column, sdAscending)
+  if (FTree.Header.SortColumn <> HitInfo.Column) or FSortIsDefault then
+    SortBy(HitInfo.Column, sdAscending, False)
   else if FTree.Header.SortDirection = sdAscending then
-    SortBy(HitInfo.Column, sdDescending)
+    SortBy(HitInfo.Column, sdDescending, False)
   else
-    SortBy(NoColumn, sdAscending);
+    ApplyDefaultSort;
 end;
 
 procedure TGridCard.MenuClick(Sender: TObject);
@@ -765,9 +874,9 @@ begin
     Exit;
   Col := FTree.Header.Columns[FMenuCol];
   case TMenuItem(Sender).Tag of
-    MenuItemSortAsc: SortBy(FMenuCol, sdAscending);
-    MenuItemSortDesc: SortBy(FMenuCol, sdDescending);
-    MenuItemUnsort: SortBy(NoColumn, sdAscending);
+    MenuItemSortAsc: SortBy(FMenuCol, sdAscending, False);
+    MenuItemSortDesc: SortBy(FMenuCol, sdDescending, False);
+    MenuItemUnsort: ApplyDefaultSort;
     MenuItemHide:
       if Length(FTree.Header.Columns.GetVisibleColumns) > 1 then
         Col.Options := Col.Options - [coVisible];
@@ -777,15 +886,35 @@ begin
   end;
 end;
 
-procedure TGridCard.SortBy(AColumn: TColumnIndex; ADir: TSortDirection);
+procedure TGridCard.SortBy(AColumn: TColumnIndex; ADir: TSortDirection;
+  AIsDefault: Boolean);
 begin
   FTree.Header.SortColumn := AColumn;
   FTree.Header.SortDirection := ADir;
-  FTree.SortTree(AColumn, ADir, True);
+  FSortIsDefault := AIsDefault;
+  if FTree.RootNodeCount > 0 then
+    FTree.SortTree(AColumn, ADir, True);
   FPage := 0;
   Repaginate(nil);
   if Length(FVis) > 0 then
     FocusRow(FVis[0], []);
+end;
+
+procedure TGridCard.SortByColumnId(AColId: Integer; ADir: TSortDirection;
+  AIsDefault: Boolean);
+var
+  Col: TColumnIndex;
+begin
+  Col := ColumnIndexOf(AColId);
+  if Col <= NoColumn then
+    Exit;
+  SortBy(Col, ADir, AIsDefault);
+end;
+
+procedure TGridCard.ApplyDefaultSort;
+begin
+  if FDefaultSortColId >= 0 then
+    SortByColumnId(FDefaultSortColId, FDefaultSortDir, True);
 end;
 
 { Направление сортировки применяет VST; при равенстве — порядок модели,
@@ -1141,6 +1270,8 @@ begin
         FocusRow(Target, Shift);
         DoDefault := False;
       end;
+    VK_LEFT, VK_RIGHT:
+      DoDefault := False;
   end;
 end;
 

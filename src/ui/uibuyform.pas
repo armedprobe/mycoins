@@ -66,7 +66,6 @@ type
     FApp: TCoreApp;
     FPortfolios: TPortfolios;
     FCurrencies: TCurRefs;
-    FDefaultPortfolioID: Int64;
     FEditID: Int64;
     FLoading: Boolean;
     FCoinIDs: TStringList;
@@ -87,8 +86,8 @@ type
   public
   end;
 
-function EditBuy(AOwner: TComponent; AApp: TCoreApp; var AOp: TOpRow;
-  const ADefaultPortfolioID: Int64): Boolean;
+function EditBuy(AOwner: TComponent; AApp: TCoreApp;
+  var AOp: TOpRow): Boolean;
 
 implementation
 
@@ -109,15 +108,14 @@ resourcestring
 
 {$R *.lfm}
 
-function EditBuy(AOwner: TComponent; AApp: TCoreApp; var AOp: TOpRow;
-  const ADefaultPortfolioID: Int64): Boolean;
+function EditBuy(AOwner: TComponent; AApp: TCoreApp;
+  var AOp: TOpRow): Boolean;
 var
   Dlg: TFormBuy;
 begin
   Dlg := TFormBuy.Create(AOwner);
   try
     Dlg.FApp := AApp;
-    Dlg.FDefaultPortfolioID := ADefaultPortfolioID;
     Dlg.FPortfolios := AApp.ListPortfolios;
     Dlg.FCurrencies := AApp.ListCurrencies;
     Dlg.SetData(AOp);
@@ -338,17 +336,11 @@ begin
         end;
     if Portfolio = '' then
     begin
-      if FDefaultPortfolioID > 0 then
-        for I := 0 to High(FPortfolios) do
-          if FPortfolios[I].ID = FDefaultPortfolioID then
-          begin
-            Portfolio := FPortfolios[I].Name;
-            Break;
-          end;
-      if Portfolio = '' then
-        Portfolio := DefaultPortfolioName;
-    end;
-    SelectItem(cboPortfolio, Portfolio);
+      cboPortfolio.ItemIndex := -1;
+      cboPortfolio.Text := '';
+    end
+    else
+      SelectItem(cboPortfolio, Portfolio);
 
     DateS := Trim(AOp.OccurredOn);
     D := Date;

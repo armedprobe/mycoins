@@ -10,6 +10,7 @@ interface
 
 function FmtQty(Value: Int64): string;
 function FmtPrice(Value: Int64): string;
+function FmtPriceValue(Value: Double): string;
 function FmtRate(Value: Int64): string;
 function FmtFee(Value: Int64): string;
 function FmtMoney(Value: Double): string;
@@ -33,6 +34,11 @@ end;
 function FmtPrice(Value: Int64): string;
 begin
   Result := FormatFloat('#,##0.00########', Value / ScalePrice);
+end;
+
+function FmtPriceValue(Value: Double): string;
+begin
+  Result := FormatFloat('#,##0.00########', Value);
 end;
 
 function FmtRate(Value: Int64): string;
