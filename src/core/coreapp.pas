@@ -8,7 +8,11 @@ unit CoreApp;
 interface
 
 uses
-  Classes, SysUtils, DateUtils, CoreTypes, CoreStore, CoreCalc, CoreCoinList,
+  Classes, SysUtils, DateUtils,
+  {$IFDEF UNIX}
+  BaseUnix,
+  {$ENDIF}
+  CoreTypes, CoreStore, CoreCalc, CoreCoinList,
   CoreCsvImport;
 
 type
@@ -101,6 +105,7 @@ resourcestring
   rsFileAlreadyOpen = 'Файл базы данных уже открыт: %s';
   rsOverwriteNeeded = 'Файл уже существует: %s';
   rsFileOpError = 'Ошибка операции с файлом %s: %s';
+  rsMoveFailed = 'Не удалось перенести файл %s в %s';
   rsMoveVerifyFailed = 'Копия базы данных %s не прошла проверку: %s';
   rsMoveLeftover = 'Исходный файл не удалось удалить: %s';
   rsReopenFailed = '%s; не удалось снова открыть исходную базу %s: %s';
@@ -190,6 +195,29 @@ function TCoreApp.ParseDouble(const S: string; ADefault: Double): Double;
 begin
   if not TryStrToFloat(S, Result) then
     Result := ADefault;
+end;
+
+function SameVolume(const A, B: string): Boolean;
+{$IFDEF UNIX}
+var
+  SA, SB: Stat;
+  DA, DB: string;
+{$ENDIF}
+begin
+{$IFDEF UNIX}
+  DA := ExtractFileDir(ExpandFileName(A));
+  DB := ExtractFileDir(ExpandFileName(B));
+  if (DA = '') or (DB = '') then
+    Exit(False);
+  if fpStat(PChar(DA), SA) <> 0 then
+    Exit(False);
+  if fpStat(PChar(DB), SB) <> 0 then
+    Exit(False);
+  Result := SA.st_dev = SB.st_dev;
+{$ELSE}
+  Result := SameText(ExtractFileDrive(ExpandFileName(A)),
+    ExtractFileDrive(ExpandFileName(B)));
+{$ENDIF}
 end;
 
 function TCoreApp.MakeTempPathNear(const APath: string): string;
@@ -503,7 +531,6 @@ function TCoreApp.MoveDb(const APath: string;
   AOverwrite: Boolean): TFileOpResult;
 var
   P, Src, Tmp, Err, Leftover: string;
-  MovedByRename: Boolean;
 begin
   Result := Default(TFileOpResult);
   if FCurrentPath = '' then
@@ -538,15 +565,29 @@ begin
     Result.Message := Format(rsFileNotFound, [Src]);
     Exit;
   end;
-  Tmp := MakeTempPathNear(P);
   Leftover := '';
   FStore.Close;
-  MovedByRename := False;
-  if SameText(ExtractFileDrive(Src), ExtractFileDrive(P))
-    and not FileExists(P) then
-    MovedByRename := RenameFile(Src, P);
-  if not MovedByRename then
+  if SameVolume(Src, P) then
   begin
+    if FileExists(P) then
+      if not DeleteFile(P) then
+      begin
+        Result.Outcome := fooError;
+        Result.Message := ReopenSource(Src,
+          Format(rsFileOpError, [P, 'не удалось удалить существующий файл']));
+        Exit;
+      end;
+    if not RenameFile(Src, P) then
+    begin
+      Result.Outcome := fooError;
+      Result.Message := ReopenSource(Src,
+        Format(rsMoveFailed, [Src, P]));
+      Exit;
+    end;
+  end
+  else
+  begin
+    Tmp := MakeTempPathNear(P);
     if not CopyFileBytes(Src, Tmp, Err) then
     begin
       if FileExists(Tmp) then

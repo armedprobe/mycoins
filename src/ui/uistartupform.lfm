@@ -79,7 +79,7 @@ object FormStartup: TFormStartup
     BorderSpacing.Bottom = 16
     StyleOverride = 'background: var(--surface); border-style: none; padding: 0px;'
     TabOrder = 2
-    object rowMessage: TTyPanel
+    object pnlMessage: TTyPanel
       Left = 16
       Height = 64
       Top = 16

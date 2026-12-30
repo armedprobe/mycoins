@@ -112,7 +112,6 @@ type
     FView: TMainView;
     FGrid: TGridCard;
     FRecentPaths: TRecentPaths;
-    FCancelled: Boolean;
     FDefaultDataDir: string;
     FPositions: TPositionRows;
     FDeals: TOpRows;
@@ -160,7 +159,6 @@ type
       ADefaultName: string): string;
   public
     function Boot(const ACmdDbPath: string): Boolean;
-    property Cancelled: Boolean read FCancelled;
   end;
 
 const
@@ -269,7 +267,6 @@ begin
   FApp := TCoreApp.Create;
   FAppDb := TAppDb.Create;
   FView := TMainView.Create;
-  FCancelled := False;
   FDefaultDataDir := IncludeTrailingPathDelimiter(GetUserDir)
     + rsDefaultDataDirName;
 
@@ -297,7 +294,6 @@ begin
     on E: Exception do
     begin
       ShowStartupError(E.Message);
-      FCancelled := True;
       Exit;
     end;
   end;
@@ -310,7 +306,6 @@ begin
     if Res.Outcome <> fooOk then
     begin
       ShowStartupError(Res.Message);
-      FCancelled := True;
       Exit;
     end;
     DbPath := FApp.CurrentPath;
@@ -330,10 +325,7 @@ begin
     begin
       if not RunStartupDialog(Self, FApp, FDefaultDataDir, InitialError,
         DbPath) then
-      begin
-        FCancelled := True;
         Exit;
-      end;
     end;
     SvcErr := '';
     try
@@ -345,7 +337,6 @@ begin
     if SvcErr <> '' then
     begin
       ShowStartupError(SvcErr);
-      FCancelled := True;
       Exit;
     end;
   end;

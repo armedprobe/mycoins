@@ -22,7 +22,7 @@ type
     btnOpenDb: TTyButton;
     btnNewDb: TTyButton;
     pnlBody: TTyPanel;
-    rowMessage: TTyPanel;
+    pnlMessage: TTyPanel;
     lblMessage: TTyLabel;
     {$warn 5024 off}
     procedure FormCreate(Sender: TObject);
