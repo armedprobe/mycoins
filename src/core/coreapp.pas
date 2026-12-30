@@ -17,7 +17,6 @@ type
   TFileOpResult = record
     Outcome: TFileOpOutcome;
     Message: string;
-    LeftoverPath: string;
   end;
 
   TCoreApp = class
@@ -102,9 +101,9 @@ resourcestring
   rsFileAlreadyOpen = 'Файл базы данных уже открыт: %s';
   rsOverwriteNeeded = 'Файл уже существует: %s';
   rsFileOpError = 'Ошибка операции с файлом %s: %s';
-  rsMoveVerifyFailed = 'Копия базы данных не прошла проверку: %s';
+  rsMoveVerifyFailed = 'Копия базы данных %s не прошла проверку: %s';
   rsMoveLeftover = 'Исходный файл не удалось удалить: %s';
-  rsReopenFailed = '%s; не удалось снова открыть исходную базу: %s';
+  rsReopenFailed = '%s; не удалось снова открыть исходную базу %s: %s';
   rsQtyMustBePositive = 'Количество покупки должно быть больше нуля';
   rsPriceNotNegative = 'Цена не может быть отрицательной';
   rsRateMustBePositive = 'Курс должен быть больше нуля';
@@ -277,7 +276,7 @@ begin
     FStore.Open(ASrc);
   except
     on E: Exception do
-      Result := Format(rsReopenFailed, [AOrigErr, E.Message]);
+      Result := Format(rsReopenFailed, [AOrigErr, ASrc, E.Message]);
   end;
 end;
 
@@ -474,7 +473,7 @@ begin
     Exit;
   end;
   Tmp := MakeTempPathNear(P);
-  if not FStore.BackupTo(Tmp, Err) then
+  if not FStore.SnapshotTo(Tmp, Err) then
   begin
     if FileExists(Tmp) then
       DeleteFile(Tmp);
@@ -486,7 +485,7 @@ begin
   begin
     DeleteFile(Tmp);
     Result.Outcome := fooError;
-    Result.Message := Format(rsMoveVerifyFailed, [Err]);
+    Result.Message := Format(rsMoveVerifyFailed, [P, Err]);
     Exit;
   end;
   if not ReplaceWithTemp(Tmp, P, Err) then
@@ -504,6 +503,7 @@ function TCoreApp.MoveDb(const APath: string;
   AOverwrite: Boolean): TFileOpResult;
 var
   P, Src, Tmp, Err, Leftover: string;
+  MovedByRename: Boolean;
 begin
   Result := Default(TFileOpResult);
   if FCurrentPath = '' then
@@ -539,36 +539,43 @@ begin
     Exit;
   end;
   Tmp := MakeTempPathNear(P);
-  FStore.Close;
-  if not CopyFileBytes(Src, Tmp, Err) then
-  begin
-    if FileExists(Tmp) then
-      DeleteFile(Tmp);
-    Result.Outcome := fooError;
-    Result.Message := ReopenSource(Src,
-      Format(rsFileOpError, [P, Err]));
-    Exit;
-  end;
-  if not IsMycoinsDb(Tmp, Err) then
-  begin
-    DeleteFile(Tmp);
-    Result.Outcome := fooError;
-    Result.Message := ReopenSource(Src,
-      Format(rsMoveVerifyFailed, [Err]));
-    Exit;
-  end;
-  if not ReplaceWithTemp(Tmp, P, Err) then
-  begin
-    if FileExists(Tmp) then
-      DeleteFile(Tmp);
-    Result.Outcome := fooError;
-    Result.Message := ReopenSource(Src,
-      Format(rsFileOpError, [P, Err]));
-    Exit;
-  end;
   Leftover := '';
-  if not DeleteFile(Src) then
-    Leftover := Src;
+  FStore.Close;
+  MovedByRename := False;
+  if SameText(ExtractFileDrive(Src), ExtractFileDrive(P))
+    and not FileExists(P) then
+    MovedByRename := RenameFile(Src, P);
+  if not MovedByRename then
+  begin
+    if not CopyFileBytes(Src, Tmp, Err) then
+    begin
+      if FileExists(Tmp) then
+        DeleteFile(Tmp);
+      Result.Outcome := fooError;
+      Result.Message := ReopenSource(Src,
+        Format(rsFileOpError, [P, Err]));
+      Exit;
+    end;
+    if not IsMycoinsDb(Tmp, Err) then
+    begin
+      DeleteFile(Tmp);
+      Result.Outcome := fooError;
+      Result.Message := ReopenSource(Src,
+        Format(rsMoveVerifyFailed, [P, Err]));
+      Exit;
+    end;
+    if not ReplaceWithTemp(Tmp, P, Err) then
+    begin
+      if FileExists(Tmp) then
+        DeleteFile(Tmp);
+      Result.Outcome := fooError;
+      Result.Message := ReopenSource(Src,
+        Format(rsFileOpError, [P, Err]));
+      Exit;
+    end;
+    if not DeleteFile(Src) then
+      Leftover := Src;
+  end;
   try
     FStore.Open(P);
   except
@@ -586,10 +593,7 @@ begin
   FCurrentPath := P;
   Result.Outcome := fooOk;
   if Leftover <> '' then
-  begin
-    Result.LeftoverPath := Leftover;
     Result.Message := Format(rsMoveLeftover, [Leftover]);
-  end;
 end;
 
 { Справочники }

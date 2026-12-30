@@ -9,7 +9,7 @@ interface
 
 uses
   Classes, SysUtils, Controls, Forms, Dialogs, LCLType,
-  tyControls.Button, tyControls.TyLabel, tyControls.Dialogs;
+  tyControls.Button, tyControls.Dialogs;
 
 function ConfirmOverwriteFile(const APath: string): Boolean;
 procedure ShowStartupError(const AMsg: string);
@@ -19,43 +19,50 @@ implementation
 resourcestring
   rsOverwriteTitle = 'Подтверждение';
   rsOverwriteMsg = 'Файл уже существует:%s%s%sПерезаписать?';
-  rsYes = 'Да';
-  rsNo = 'Нет';
+  rsYes = '&Да';
+  rsNo = '&Нет';
   rsStartupErrorTitle = 'Ошибка запуска';
-  rsOk = 'ОК';
+  rsOk = '&ОК';
 
 function ConfirmOverwriteFile(const APath: string): Boolean;
 var
   Dlg: TTyDialog;
-  Lbl: TTyLabel;
   Btn: TTyButton;
-  PPI, TextW, TextH, MeasuredW: Integer;
+  BtnYes, BtnNo: TTyButton;
+  I: Integer;
 begin
-  Dlg := TTyDialog.CreateNew(Application);
+  Dlg := TyBuildMessageDialog(
+    Format(rsOverwriteMsg, [LineEnding, APath, LineEnding]),
+    mtConfirmation, [mbYes, mbNo], rsOverwriteTitle);
   try
-    Dlg.Caption := rsOverwriteTitle;
-    Lbl := TTyLabel.Create(Dlg);
-    Lbl.Parent := Dlg;
-    Lbl.Caption := Format(rsOverwriteMsg, [LineEnding, APath, LineEnding]);
-    Lbl.WordWrap := True;
-    PPI := Dlg.Font.PixelsPerInch;
-    if PPI <= 0 then
-      PPI := 96;
-    Lbl.MeasureCaption(PPI, Dlg.Px(360), TextW, TextH);
-    if TextW < Dlg.Px(260) then
-      TextW := Dlg.Px(260);
-    if TextW > Dlg.Px(360) then
-      TextW := Dlg.Px(360);
-    Lbl.MeasureCaption(PPI, TextW, MeasuredW, TextH);
-    if TextH < 1 then
-      TextH := 1;
-    if TextH > Dlg.Px(240) then
-      TextH := Dlg.Px(240);
-    Lbl.SetBounds(Dlg.Px(16), Dlg.TitleHeight + Dlg.Px(12), TextW, TextH);
-    Btn := Dlg.AddButton(rsNo, mrNo, True, True);
-    Btn.StyleClass := 'primary';
-    Dlg.AddButton(rsYes, mrYes, False, False);
-    Dlg.AutoSizeToContent(Dlg.Px(16) + TextW + Dlg.Px(16), TextH);
+    BtnYes := nil;
+    BtnNo := nil;
+    for I := 0 to TyDialogButtonCount(Dlg) - 1 do
+    begin
+      Btn := TyDialogButton(Dlg, I);
+      if Btn.ModalResult = mrYes then
+      begin
+        Btn.Caption := rsYes;
+        BtnYes := Btn;
+      end
+      else if Btn.ModalResult = mrNo then
+      begin
+        Btn.Caption := rsNo;
+        BtnNo := Btn;
+      end;
+    end;
+    if BtnYes <> nil then
+    begin
+      BtnYes.Default := False;
+      BtnYes.Cancel := False;
+      BtnYes.StyleClass := '';
+    end;
+    if BtnNo <> nil then
+    begin
+      BtnNo.Default := True;
+      BtnNo.Cancel := True;
+      BtnNo.StyleClass := 'primary';
+    end;
     Result := Dlg.ShowModal = mrYes;
   finally
     Dlg.Free;

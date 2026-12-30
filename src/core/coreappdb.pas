@@ -37,15 +37,13 @@ type
 
     function GetLastDbPath: string;
     procedure SetLastDbPath(const APath: string);
-    procedure ClearLastDbPath;
     function RecentPaths: TRecentPaths;
     procedure RecordOpen(const APath: string);
     procedure RecordMove(const AOldPath, ANewPath: string);
+    procedure TouchRecentIfPresent(const APath: string);
     procedure RemoveRecent(const APath: string);
     procedure PruneMissing;
     function StartupDbPath(const ACmdDbPath: string; out ADbPath: string): Boolean;
-
-    property Path: string read FPath;
   end;
 
 implementation
@@ -272,27 +270,6 @@ begin
   FQ.ExecSQL;
 end;
 
-procedure TAppDb.ClearLastDbPath;
-begin
-  if not FOpen then
-    raise EAppError.Create(Format(rsDbError, [FPath, 'база не открыта']));
-  FTran.StartTransaction;
-  try
-    ClearLastUnsafe;
-    FTran.Commit;
-  except
-    on E: Exception do
-    begin
-      try
-        if FTran.Active then
-          FTran.Rollback;
-      except
-      end;
-      raise EAppError.Create(Format(rsDbError, [FPath, E.Message]));
-    end;
-  end;
-end;
-
 function TAppDb.GetLastDbPath: string;
 begin
   if not FOpen then
@@ -433,6 +410,50 @@ begin
     InsertRecentTop(P);
     TruncateRecent;
     SetLastUnsafe(P);
+    FTran.Commit;
+  except
+    on E: Exception do
+    begin
+      try
+        if FTran.Active then
+          FTran.Rollback;
+      except
+      end;
+      raise EAppError.Create(Format(rsDbError, [FPath, E.Message]));
+    end;
+  end;
+end;
+
+procedure TAppDb.TouchRecentIfPresent(const APath: string);
+var
+  Found: Boolean;
+  P: string;
+begin
+  if not FOpen then
+    raise EAppError.Create(Format(rsDbError, [FPath, 'база не открыта']));
+  FTran.StartTransaction;
+  try
+    Found := False;
+    FQ.Close;
+    FQ.SQL.Text := 'SELECT path FROM recentdb';
+    FQ.Open;
+    while not FQ.EOF do
+    begin
+      P := FQ.FieldByName('path').AsString;
+      if PathMatches(P, APath) then
+      begin
+        Found := True;
+        Break;
+      end;
+      FQ.Next;
+    end;
+    FQ.Close;
+    if Found then
+    begin
+      DeleteRecentByPath(APath);
+      InsertRecentTop(APath);
+      TruncateRecent;
+    end;
     FTran.Commit;
   except
     on E: Exception do

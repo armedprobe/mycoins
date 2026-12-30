@@ -36,6 +36,7 @@ type
     procedure TestTargetSameAsOpenRejected;
     procedure TestCopyOverwriteFlow;
     procedure TestMoveAndCreateOverwriteFlow;
+    procedure TestCreateOverwriteNonCurrentTarget;
   end;
 
 implementation
@@ -285,6 +286,7 @@ begin
   Target := FDir + PathDelim + 'no_such_dir' + PathDelim + 'b.db';
   Res := FApp.MoveDb(Target, False);
   AssertEquals('перемещение не удалось', Ord(fooError), Ord(Res.Outcome));
+  AssertTrue('причина указывает путь', Pos(Target, Res.Message) > 0);
   AssertEquals('остались на исходном пути', FPathA, FApp.CurrentPath);
   AssertTrue('исходный файл на месте', FileExists(FPathA));
   AssertEquals('исходная база снова открыта', 'byn', FApp.GetCalcCurrency);
@@ -374,6 +376,32 @@ begin
   Res := FApp.CreateNew(FPathB, True);
   AssertEquals('создание поверх открытой цели отклонено', Ord(fooError),
     Ord(Res.Outcome));
+end;
+
+procedure TTestDbFiles.TestCreateOverwriteNonCurrentTarget;
+var
+  Res: TFileOpResult;
+  Before, After: string;
+begin
+  Res := FApp.CreateNew(FPathA, False);
+  AssertEquals('цель создана', Ord(fooOk), Ord(Res.Outcome));
+  Before := ReadBytes(FPathA);
+  Res := FApp.CreateNew(FPathB, False);
+  AssertEquals('переключились на вторую базу', Ord(fooOk), Ord(Res.Outcome));
+  AssertEquals('вторая база открыта', FPathB, FApp.CurrentPath);
+
+  Res := FApp.CreateNew(FPathA, False);
+  AssertEquals('существующая неоткрытая цель требует перезаписи',
+    Ord(fooOverwriteNeeded), Ord(Res.Outcome));
+  After := ReadBytes(FPathA);
+  AssertEquals('без подтверждения цель не изменена', Before, After);
+
+  Res := FApp.CreateNew(FPathA, True);
+  AssertEquals('подтверждённая перезапись создаёт новую базу', Ord(fooOk),
+    Ord(Res.Outcome));
+  AssertEquals('новая база открыта', FPathA, FApp.CurrentPath);
+  AssertEquals('справочник монет новой базы пуст', 0,
+    Length(FApp.ListCoins));
 end;
 
 initialization

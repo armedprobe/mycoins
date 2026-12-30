@@ -23,7 +23,6 @@ type
     btnNewDb: TTyButton;
     pnlBody: TTyPanel;
     rowMessage: TTyPanel;
-    lblMessageLabel: TTyLabel;
     lblMessage: TTyLabel;
     {$warn 5024 off}
     procedure FormCreate(Sender: TObject);

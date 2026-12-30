@@ -18,6 +18,7 @@ type
     function ReadBytes(const APath: string): string;
     procedure WriteForeignSqlite(const APath, ASQL: string);
     function TouchFile(const AName: string): string;
+    function SqliteHasTable(const APath, ATable: string): Boolean;
   protected
     procedure SetUp; override;
     procedure TearDown; override;
@@ -27,11 +28,12 @@ type
     procedure TestRejectsCorruptFile;
     procedure TestRejectsWrongSchema;
     procedure TestRecordOpenMovesTopAndDedupes;
-    procedure TestRecentMax10;
+    procedure TestLastListMax10;
     procedure TestRecordMoveRemovesOld;
     procedure TestPruneMissing;
-    procedure TestRemoveRecent;
-    procedure TestPruneClearsLastNotInRecent;
+    procedure TestRemoveFromLastList;
+    procedure TestTouchLastListIfPresent;
+    procedure TestPruneClearsLastOutsideList;
     procedure TestStartupDbPath;
   end;
 
@@ -110,6 +112,39 @@ begin
   FS.Free;
 end;
 
+function TTestAppDb.SqliteHasTable(const APath, ATable: string): Boolean;
+var
+  C: TSQLite3Connection;
+  T: TSQLTransaction;
+  Q: TSQLQuery;
+begin
+  Result := False;
+  C := TSQLite3Connection.Create(nil);
+  T := TSQLTransaction.Create(nil);
+  Q := TSQLQuery.Create(nil);
+  try
+    C.DatabaseName := APath;
+    C.OpenFlags := [sofReadOnly];
+    C.Transaction := T;
+    T.DataBase := C;
+    Q.DataBase := C;
+    Q.Transaction := T;
+    C.Open;
+    T.StartTransaction;
+    Q.SQL.Text := 'SELECT name FROM sqlite_master WHERE type = ''table'''
+      + ' AND name = :n';
+    Q.Params.ParamByName('n').AsString := ATable;
+    Q.Open;
+    Result := not Q.EOF;
+    Q.Close;
+    T.Commit;
+  finally
+    Q.Free;
+    T.Free;
+    C.Free;
+  end;
+end;
+
 procedure TTestAppDb.TestCreateNewDb;
 begin
   AssertFalse('файла служебной базы ещё нет', FileExists(FPath));
@@ -117,6 +152,8 @@ begin
   AssertTrue('файл служебной базы создан', FileExists(FPath));
   AssertEquals('список «Последние» пуст', 0, Length(FDb.RecentPaths));
   AssertEquals('последней базы нет', '', FDb.GetLastDbPath);
+  AssertTrue('таблица setting создана', SqliteHasTable(FPath, 'setting'));
+  AssertTrue('таблица recentdb создана', SqliteHasTable(FPath, 'recentdb'));
 end;
 
 procedure TTestAppDb.TestRejectsForeignFile;
@@ -203,7 +240,7 @@ begin
   AssertEquals('последняя база — повторно открытая', A, FDb.GetLastDbPath);
 end;
 
-procedure TTestAppDb.TestRecentMax10;
+procedure TTestAppDb.TestLastListMax10;
 var
   P: array of string;
   I: Integer;
@@ -299,7 +336,7 @@ begin
   AssertEquals('last_db_path очищен', '', FDb.GetLastDbPath);
 end;
 
-procedure TTestAppDb.TestRemoveRecent;
+procedure TTestAppDb.TestRemoveFromLastList;
 var
   A, B: string;
   List: TRecentPaths;
@@ -316,7 +353,29 @@ begin
   AssertEquals('last_db_path удалённой записи очищен', '', FDb.GetLastDbPath);
 end;
 
-procedure TTestAppDb.TestPruneClearsLastNotInRecent;
+procedure TTestAppDb.TestTouchLastListIfPresent;
+var
+  A, B, C: string;
+  List: TRecentPaths;
+begin
+  A := TouchFile('a.db');
+  B := TouchFile('b.db');
+  C := TouchFile('c.db');
+  FDb.Open(FPath);
+  FDb.RecordOpen(A);
+  FDb.RecordOpen(B);
+  FDb.TouchRecentIfPresent(A);
+  List := FDb.RecentPaths;
+  AssertEquals('запись поднята наверх', A, List[0]);
+  AssertEquals('другая запись осталась', B, List[1]);
+  AssertEquals('last_db_path не изменён', B, FDb.GetLastDbPath);
+  FDb.TouchRecentIfPresent(C);
+  List := FDb.RecentPaths;
+  AssertEquals('отсутствующая запись не добавлена', 2, Length(List));
+  AssertEquals('last_db_path по-прежнему не изменён', B, FDb.GetLastDbPath);
+end;
+
+procedure TTestAppDb.TestPruneClearsLastOutsideList;
 begin
   FDb.Open(FPath);
   FDb.SetLastDbPath(FDir + PathDelim + 'gone.db');

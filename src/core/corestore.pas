@@ -37,7 +37,7 @@ type
     destructor Destroy; override;
     procedure Open(const APath: string);
     procedure Close;
-    function BackupTo(const APath: string; out AErr: string): Boolean;
+    function SnapshotTo(const APath: string; out AErr: string): Boolean;
 
     { Пакетный режим: внутренние операции не закрывают транзакцию; один Commit
       в конце (раздел 5, шаги 7–8 ТЗ импорта CSV). }
@@ -442,7 +442,7 @@ begin
     FConn.Close;
 end;
 
-function TStore.BackupTo(const APath: string; out AErr: string): Boolean;
+function TStore.SnapshotTo(const APath: string; out AErr: string): Boolean;
 var
   B: TSQLite3Backup;
 begin

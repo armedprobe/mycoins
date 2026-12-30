@@ -76,11 +76,11 @@ type
     procedure FormClose(Sender: TObject; var CloseAction: TCloseAction);
     procedure ActionsUpdate(AAction: TBasicAction; var Handled: Boolean);
     procedure NotImplemented(Sender: TObject);
-    procedure OpenDbExecute(Sender: TObject);
-    procedure NewDbExecute(Sender: TObject);
-    procedure CopyDbExecute(Sender: TObject);
-    procedure MoveDbExecute(Sender: TObject);
-    procedure RecentItemClick(Sender: TObject);
+    procedure actOpenDbExecute(Sender: TObject);
+    procedure actNewDbExecute(Sender: TObject);
+    procedure actCopyDbExecute(Sender: TObject);
+    procedure actMoveDbExecute(Sender: TObject);
+    procedure mnuRecentItemClick(Sender: TObject);
     procedure actEditExecute(Sender: TObject);
     procedure actImportCsvExecute(Sender: TObject);
     procedure actBackExecute(Sender: TObject);
@@ -226,6 +226,7 @@ resourcestring
   rsCopyDone = 'Копия базы данных создана: %s';
   rsRecentMissing = 'Файл базы данных не найден: %s';
   rsDefaultCopyFormat = '"mycoins-"yyyy-mm-dd-hh-nn".db"';
+  rsTwoMessages = '%s; %s';
 
 {$R *.lfm}
 
@@ -402,7 +403,7 @@ begin
     Item := TMenuItem.Create(mnuRecent);
     Item.Caption := FRecentPaths[I];
     Item.Tag := I;
-    Item.OnClick := @RecentItemClick;
+    Item.OnClick := @mnuRecentItemClick;
     mnuRecent.Add(Item);
   end;
   mnuRecent.Enabled := Length(FRecentPaths) > 0;
@@ -462,7 +463,7 @@ begin
   ActiveControl := FGrid;
 end;
 
-procedure TFormMain.OpenDbExecute(Sender: TObject);
+procedure TFormMain.actOpenDbExecute(Sender: TObject);
 var
   Dir, P, SvcErr: string;
   Res: TFileOpResult;
@@ -492,7 +493,7 @@ begin
     Say(SvcErr);
 end;
 
-procedure TFormMain.NewDbExecute(Sender: TObject);
+procedure TFormMain.actNewDbExecute(Sender: TObject);
 var
   P, SvcErr: string;
   Res: TFileOpResult;
@@ -525,10 +526,11 @@ begin
     Say(SvcErr);
 end;
 
-procedure TFormMain.CopyDbExecute(Sender: TObject);
+procedure TFormMain.actCopyDbExecute(Sender: TObject);
 var
-  Dir, P, DefName: string;
+  Dir, P, DefName, SvcErr: string;
   Res: TFileOpResult;
+  WasOverwrite: Boolean;
 begin
   if FApp.CurrentPath = '' then
     Exit;
@@ -539,11 +541,13 @@ begin
   P := ShowSaveDbDialog(rsCopyDbTitle, Dir, DefName);
   if P = '' then
     Exit;
+  WasOverwrite := False;
   Res := FApp.CopyDb(P, False);
   if Res.Outcome = fooOverwriteNeeded then
   begin
     if not ConfirmOverwriteFile(P) then
       Exit;
+    WasOverwrite := True;
     Res := FApp.CopyDb(P, True);
   end;
   if Res.Outcome <> fooOk then
@@ -551,10 +555,24 @@ begin
     Say(Res.Message);
     Exit;
   end;
-  Say(Format(rsCopyDone, [P]));
+  SvcErr := '';
+  if WasOverwrite then
+  begin
+    try
+      FAppDb.TouchRecentIfPresent(P);
+    except
+      on E: Exception do
+        SvcErr := E.Message;
+    end;
+    RefreshRecentMenu;
+  end;
+  if SvcErr <> '' then
+    Say(SvcErr)
+  else
+    Say(Format(rsCopyDone, [P]));
 end;
 
-procedure TFormMain.MoveDbExecute(Sender: TObject);
+procedure TFormMain.actMoveDbExecute(Sender: TObject);
 var
   Dir, P, OldPath, SvcErr: string;
   Res: TFileOpResult;
@@ -588,13 +606,15 @@ begin
       SvcErr := E.Message;
   end;
   SwitchDatabase;
-  if SvcErr <> '' then
+  if (SvcErr <> '') and (Res.Message <> '') then
+    Say(Format(rsTwoMessages, [SvcErr, Res.Message]))
+  else if SvcErr <> '' then
     Say(SvcErr)
   else if Res.Message <> '' then
     Say(Res.Message);
 end;
 
-procedure TFormMain.RecentItemClick(Sender: TObject);
+procedure TFormMain.mnuRecentItemClick(Sender: TObject);
 var
   I: Integer;
   P, SvcErr: string;

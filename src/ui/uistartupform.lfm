@@ -48,7 +48,7 @@ object FormStartup: TFormStartup
       Constraints.MinHeight = 32
       Default = True
       StyleClass = 'primary'
-      TabOrder = 0
+      TabOrder = 1
       OnClick = btnOpenDbClick
     end
     object btnNewDb: TTyButton
@@ -63,7 +63,7 @@ object FormStartup: TFormStartup
       Caption = 'Соз&дать новую базу'
       Constraints.MaxHeight = 32
       Constraints.MinHeight = 32
-      TabOrder = 1
+      TabOrder = 0
       OnClick = btnNewDbClick
     end
   end
@@ -87,21 +87,11 @@ object FormStartup: TFormStartup
       Align = alTop
       StyleOverride = 'background: var(--surface); border-style: none; padding: 0px;'
       TabOrder = 0
-      object lblMessageLabel: TTyLabel
+      object lblMessage: TTyLabel
         Left = 0
         Height = 64
         Top = 0
-        Width = 120
-        Align = alLeft
-        AutoSize = False
-        Caption = 'Текст'
-        Layout = tlCenter
-      end
-      object lblMessage: TTyLabel
-        Left = 120
-        Height = 64
-        Top = 0
-        Width = 368
+        Width = 488
         Align = alClient
         AutoSize = False
         Caption = 'Последняя база данных не найдена'

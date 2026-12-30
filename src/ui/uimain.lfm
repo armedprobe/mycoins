@@ -235,23 +235,23 @@ object FormMain: TFormMain
       Category = 'Файл'
       Caption = '&Открыть базу...'
       ShortCut = 16463
-      OnExecute = OpenDbExecute
+      OnExecute = actOpenDbExecute
     end
     object actNewDb: TAction
       Category = 'Файл'
       Caption = '&Новая база...'
       ShortCut = 16462
-      OnExecute = NewDbExecute
+      OnExecute = actNewDbExecute
     end
     object actCopyDb: TAction
       Category = 'Файл'
       Caption = 'С&копировать базу...'
-      OnExecute = CopyDbExecute
+      OnExecute = actCopyDbExecute
     end
     object actMoveDb: TAction
       Category = 'Файл'
       Caption = 'Пере&местить базу...'
-      OnExecute = MoveDbExecute
+      OnExecute = actMoveDbExecute
     end
     object actImportCsv: TAction
       Category = 'Файл'
