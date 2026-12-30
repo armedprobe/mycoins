@@ -36,6 +36,15 @@ type
   end;
   PGridRow = ^TGridRow;
 
+  { Снимок состояния таблицы для сохранения и восстановления вида. }
+  TGridState = record
+    SortColumnId: Integer;
+    SortDirection: TSortDirection;
+    SortIsDefault: Boolean;
+    Page: Integer;
+    FocusedItem: Integer;
+  end;
+
   TGridGetSubCountEvent = procedure(Sender: TObject; AItem: Integer;
     var ACount: Integer) of object;
   TGridGetCellEvent = procedure(Sender: TObject; const ARow: TGridRow;
@@ -103,6 +112,10 @@ type
     function GetSortColumnId: Integer;
     function GetSortDirection: TSortDirection;
     procedure SetRowAsGroup(AValue: Boolean);
+    procedure SortByColumnId(AColId: Integer; ADir: TSortDirection;
+      AIsDefault: Boolean);
+    procedure SelectPage(APage: Integer);
+    procedure FocusItem(AItem: Integer);
     procedure ResetColumns;
 
     procedure TreeInitNode(Sender: TBaseVirtualTree; ParentNode, Node: PVirtualNode;
@@ -167,22 +180,16 @@ type
     procedure ClearColumns;
     { Сортировка по умолчанию для текущего набора колонок. }
     procedure SetDefaultSort(AColId: Integer; ADir: TSortDirection);
-    procedure SortByColumnId(AColId: Integer; ADir: TSortDirection;
-      AIsDefault: Boolean);
     procedure ApplyDefaultSort;
     { Перечитать данные: строк первого уровня ACount. Раскрытые строки, строка
       в фокусе и сортировка сохраняются по индексам модели. }
     procedure LoadItems(ACount: Integer);
-    procedure SelectPage(APage: Integer);
-    procedure FocusItem(AItem: Integer);
+    function GetState: TGridState;
+    procedure RestoreState(const AState: TGridState);
     function FocusedRow: TGridRow;
     function SelectedCount: Integer;
 
-    property Page: Integer read FPage;
     property PageCount: Integer read GetPageCount;
-    property SortColumnId: Integer read GetSortColumnId;
-    property SortDirection: TSortDirection read GetSortDirection;
-    property SortIsDefault: Boolean read FSortIsDefault;
     property RowAsGroup: Boolean read FRowAsGroup write SetRowAsGroup;
   published
     property Align;
@@ -519,6 +526,48 @@ begin
   FPage := PageOfIndex(Index);
   ApplyPage;
   FocusRow(Node, []);
+end;
+
+function TGridCard.GetState: TGridState;
+var
+  Row: TGridRow;
+begin
+  Result.SortColumnId := GetSortColumnId;
+  Result.SortDirection := GetSortDirection;
+  Result.SortIsDefault := FSortIsDefault;
+  Result.Page := FPage;
+  Row := FocusedRow;
+  Result.FocusedItem := Row.Item;
+end;
+
+procedure TGridCard.RestoreState(const AState: TGridState);
+var
+  Col: TColumnIndex;
+  Row: TGridRow;
+begin
+  Col := ColumnIndexOf(AState.SortColumnId);
+  if Col > NoColumn then
+  begin
+    FTree.Header.SortColumn := Col;
+    FTree.Header.SortDirection := AState.SortDirection;
+    FSortIsDefault := AState.SortIsDefault;
+    if FTree.RootNodeCount > 0 then
+      FTree.SortTree(Col, AState.SortDirection, True);
+  end;
+  FPage := AState.Page;
+  Repaginate(nil);
+  if AState.FocusedItem >= 0 then
+  begin
+    Row.Item := AState.FocusedItem;
+    Row.Sub := -1;
+    if FindNode(Row) <> nil then
+    begin
+      FocusItem(AState.FocusedItem);
+      Exit;
+    end;
+  end;
+  if Length(FVis) > 0 then
+    FocusRow(FVis[PageFirst], []);
 end;
 
 function TGridCard.FindNode(const ARow: TGridRow): PVirtualNode;

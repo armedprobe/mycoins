@@ -102,10 +102,7 @@ type
     FPortfolios: TPortfolios;
     FDisplayRate: Double;
     FHasDisplayRate: Boolean;
-    FAssetsSortColId: Integer;
-    FAssetsSortDir: TSortDirection;
-    FAssetsSortDefault: Boolean;
-    FAssetsPage: Integer;
+    FAssetsState: TGridState;
     FAssetsFocusCoin: string;
     procedure PlaceOnMonitorAt(const AValue: string);
     procedure CreateGrid;
@@ -249,10 +246,7 @@ begin
   CreateGrid;
   SetupAssetsView;
   InitFilters;
-  FAssetsSortColId := AColInvested;
-  FAssetsSortDir := sdDescending;
-  FAssetsSortDefault := True;
-  FAssetsPage := 0;
+  FAssetsState := FGrid.GetState;
   FAssetsFocusCoin := '';
   Reload;
   KeyPreview := True;
@@ -432,17 +426,13 @@ end;
 
 procedure TFormMain.CaptureAssetsState;
 begin
-  FAssetsSortColId := FGrid.SortColumnId;
-  FAssetsSortDir := FGrid.SortDirection;
-  FAssetsSortDefault := FGrid.SortIsDefault;
-  FAssetsPage := FGrid.Page;
+  FAssetsState := FGrid.GetState;
   FAssetsFocusCoin := FocusedAssetCoin;
 end;
 
 procedure TFormMain.BuildDeals(const ACoinID: string);
 var
-  PosIdx, I, J: Integer;
-  Op: TOpRow;
+  PosIdx: Integer;
 begin
   FDeals := nil;
   FDealSymbol := '';
@@ -450,18 +440,8 @@ begin
   if PosIdx < 0 then
     Exit;
   FDealSymbol := UpperCase(FPositions[PosIdx].Symbol);
-  for I := 0 to High(FPositions[PosIdx].Ops) do
-  begin
-    Op := FPositions[PosIdx].Ops[I];
-    SetLength(FDeals, Length(FDeals) + 1);
-    J := High(FDeals);
-    while (J > 0) and (FDeals[J - 1].OccurredOn < Op.OccurredOn) do
-    begin
-      FDeals[J] := FDeals[J - 1];
-      Dec(J);
-    end;
-    FDeals[J] := Op;
-  end;
+  FDeals := Copy(FPositions[PosIdx].Ops, 0,
+    Length(FPositions[PosIdx].Ops));
 end;
 
 procedure TFormMain.OpenSelectedAsset;
@@ -496,22 +476,23 @@ end;
 
 procedure TFormMain.RestoreAssetsView(AWithColumns: Boolean);
 var
+  State: TGridState;
   Index: Integer;
 begin
   if AWithColumns then
   begin
     SetupAssetsView;
     FGrid.LoadItems(ViewRowCount);
-    if FAssetsSortColId >= 0 then
-      FGrid.SortByColumnId(FAssetsSortColId, FAssetsSortDir,
-        FAssetsSortDefault);
   end
   else
     FGrid.LoadItems(ViewRowCount);
-  FGrid.SelectPage(FAssetsPage);
+  State := FAssetsState;
   Index := AssetIndexOfCoin(FAssetsFocusCoin);
   if Index >= 0 then
-    FGrid.FocusItem(Index);
+    State.FocusedItem := Index
+  else
+    State.FocusedItem := -1;
+  FGrid.RestoreState(State);
 end;
 
 procedure TFormMain.Reload;
@@ -522,28 +503,19 @@ var
   Rate: Int64;
   OldMode: TMainViewMode;
   Reason: string;
-  DealSortCol: Integer;
-  DealSortDir: TSortDirection;
-  DealSortDefault: Boolean;
-  DealPage: Integer;
+  DealState: TGridState;
   FocusOp: TOpRow;
   HasDealFocus: Boolean;
 begin
   OldMode := FView.Mode;
-  DealSortCol := -1;
-  DealSortDir := sdAscending;
-  DealSortDefault := True;
-  DealPage := 0;
+  DealState := Default(TGridState);
   HasDealFocus := False;
   FocusOp := Default(TOpRow);
   if OldMode = vmAssets then
     CaptureAssetsState
   else
   begin
-    DealSortCol := FGrid.SortColumnId;
-    DealSortDir := FGrid.SortDirection;
-    DealSortDefault := FGrid.SortIsDefault;
-    DealPage := FGrid.Page;
+    DealState := FGrid.GetState;
     FocusOp := FocusedOp;
     HasDealFocus := FocusOp.ID <> 0;
   end;
@@ -573,15 +545,17 @@ begin
   begin
     BuildDeals(FView.CoinID);
     FGrid.LoadItems(ViewRowCount);
-    if DealSortCol >= 0 then
-      FGrid.SortByColumnId(DealSortCol, DealSortDir, DealSortDefault);
-    FGrid.SelectPage(DealPage);
     if HasDealFocus then
     begin
       Index := DealIndexOfOp(FocusOp.Kind, FocusOp.ID);
       if Index >= 0 then
-        FGrid.FocusItem(Index);
-    end;
+        DealState.FocusedItem := Index
+      else
+        DealState.FocusedItem := -1;
+    end
+    else
+      DealState.FocusedItem := -1;
+    FGrid.RestoreState(DealState);
     UpdateStatus;
   end
   else
@@ -834,11 +808,6 @@ var
   InDeals: Boolean;
   OnOp: Boolean;
 begin
-  if FView = nil then
-  begin
-    Handled := False;
-    Exit;
-  end;
   InDeals := FView.Mode = vmCoinDeals;
   OnOp := FocusedRowIsOp;
   if AAction = actEdit then
