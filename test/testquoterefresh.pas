@@ -5,7 +5,8 @@ unit TestQuoteRefresh;
 interface
 
 uses
-  fpcunit, testregistry, SysUtils, Classes, SyncObjs, db, sqldb, sqlite3conn,
+  fpcunit, testregistry, SysUtils, DateUtils, Classes, SyncObjs,
+  db, sqldb, sqlite3conn,
   CoreTypes, CoreApp, CoreStore, CoreQuoteRefresh;
 
 type
@@ -24,6 +25,7 @@ type
     procedure WaitFetchFinished(ACount: Integer);
     function ReadStoredQuote(const ACoinID: string; out APrice: Int64;
       out AFetchedAt: string): Boolean;
+    procedure AssertUtcNow(const AFetchedAt: string);
     procedure QuoteDone(const AResult: TQuoteRefreshResult);
   protected
     procedure SetUp; override;
@@ -34,8 +36,10 @@ type
     procedure TestSingleCoinRefreshOnlyRequestsCoin;
     procedure TestSingleCoinWithoutDealsNotRequested;
     procedure TestMissingCoinKeepsPreviousQuote;
+    procedure TestResponseWithoutRequestedCoinsIsError;
     procedure TestFetchErrorKeepsDatabase;
     procedure TestCancelDoesNotWriteAndClearsQueue;
+    procedure TestDestroyDuringFetchReturnsImmediately;
     procedure TestDuplicateCoinCoveredByActiveFull;
     procedure TestCoinNotInActiveFullQueued;
     procedure TestRepeatedFullDoesNotStartSecondRequest;
@@ -269,6 +273,27 @@ begin
   end;
 end;
 
+procedure TTestQuoteRefresh.AssertUtcNow(const AFetchedAt: string);
+var
+  Y, M, D, H, Mi, S: Integer;
+  DatePart, TimePart, DT, NowUtc: TDateTime;
+begin
+  AssertEquals('время UTC ISO-8601', 20, Length(AFetchedAt));
+  AssertEquals('разделитель даты и времени', 'T', Copy(AFetchedAt, 11, 1));
+  AssertEquals('суффикс Z', 'Z', Copy(AFetchedAt, 20, 1));
+  Y := StrToInt(Copy(AFetchedAt, 1, 4));
+  M := StrToInt(Copy(AFetchedAt, 6, 2));
+  D := StrToInt(Copy(AFetchedAt, 9, 2));
+  H := StrToInt(Copy(AFetchedAt, 12, 2));
+  Mi := StrToInt(Copy(AFetchedAt, 15, 2));
+  S := StrToInt(Copy(AFetchedAt, 18, 2));
+  AssertTrue('дата корректна', TryEncodeDate(Y, M, D, DatePart));
+  AssertTrue('время корректно', TryEncodeTime(H, Mi, S, 0, TimePart));
+  DT := DatePart + TimePart;
+  NowUtc := LocalTimeToUniversal(Now);
+  AssertTrue('время получено в UTC', Abs(DT - NowUtc) < 5 / (24 * 60));
+end;
+
 procedure TTestQuoteRefresh.TestFullRefreshWritesAllUsedCoinsAndResult;
 var
   Store: TStore;
@@ -342,9 +367,7 @@ begin
 
   AssertTrue('время получения прочитано',
     ReadStoredQuote('coin-a', Price, FetchedAt));
-  AssertEquals('время UTC ISO-8601', 20, Length(FetchedAt));
-  AssertEquals('суффикс Z', 'Z', Copy(FetchedAt, 20, 1));
-  AssertEquals('разделитель даты и времени', 'T', Copy(FetchedAt, 11, 1));
+  AssertUtcNow(FetchedAt);
 end;
 
 procedure TTestQuoteRefresh.TestEmptyRefreshSkipsNetwork;
@@ -457,6 +480,30 @@ begin
   AssertEquals('прежняя цена', 7 * ScalePrice, Price);
 end;
 
+procedure TTestQuoteRefresh.TestResponseWithoutRequestedCoinsIsError;
+var
+  Price: Int64;
+begin
+  AddBuy('coin-a', FApp.DefaultPortfolioID);
+  FApp.SetQuote('coin-a', 'usd', 7 * ScalePrice);
+  FakeOk := True;
+  CreateRefresher;
+
+  AssertTrue('полное обновление запущено', FRefresher.RequestFull);
+  WaitIdle;
+
+  AssertEquals('один запрос', 1, FetchCallCount);
+  AssertEquals('результат получен', 1, Length(FResults));
+  AssertTrue('ответ без запрошенных монет — ошибка',
+    FResults[0].ErrorText <> '');
+  AssertEquals('ничего не обновлено', 0, FResults[0].UpdatedCount);
+  AssertEquals('coin-a отсутствует в ответе', 1,
+    Length(FResults[0].MissingCoins));
+  AssertTrue('прежняя котировка сохранена',
+    FApp.GetQuote('coin-a', 'usd', Price));
+  AssertEquals('прежняя цена', 7 * ScalePrice, Price);
+end;
+
 procedure TTestQuoteRefresh.TestCancelDoesNotWriteAndClearsQueue;
 var
   Price: Int64;
@@ -489,6 +536,35 @@ begin
     FApp.GetQuote('coin-a', 'usd', Price));
   AssertFalse('котировка coin-c не записана',
     FApp.GetQuote('coin-c', 'usd', Price));
+end;
+
+procedure TTestQuoteRefresh.TestDestroyDuringFetchReturnsImmediately;
+var
+  Started: QWord;
+  Elapsed: QWord;
+  Price: Int64;
+begin
+  AddBuy('coin-a', FApp.DefaultPortfolioID);
+  AddFakeQuote('coin-a', 10 * ScalePrice);
+  FakeBlock := True;
+  CreateRefresher;
+
+  AssertTrue('полное обновление запущено', FRefresher.RequestFull);
+  AssertTrue('запрос начался',
+    FakeStarted.WaitFor(5000) = wrSignaled);
+  Started := TThread.GetTickCount64;
+  FRefresher.Free;
+  FRefresher := nil;
+  Elapsed := TThread.GetTickCount64 - Started;
+  AssertTrue('закрытие не ждёт сети', Elapsed < 1000);
+
+  FakeRelease.SetEvent;
+  WaitFetchFinished(1);
+  Sleep(50);
+  CheckSynchronize;
+  AssertFalse('котировка не записана',
+    FApp.GetQuote('coin-a', 'usd', Price));
+  AssertEquals('результатов нет', 0, Length(FResults));
 end;
 
 procedure TTestQuoteRefresh.TestDuplicateCoinCoveredByActiveFull;

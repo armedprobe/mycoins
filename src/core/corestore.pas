@@ -28,6 +28,7 @@ type
     procedure SetParam(const AName: string; AValue: Int64); overload;
     procedure BindPurchaseFields(const P: TPurchase);
     procedure BindSaleFields(const S: TSale);
+    procedure SaveQuoteRow(const Q: TQuote);
     procedure ReadPortfolio(out P: TPortfolio);
     procedure ReadCoin(out C: TCoinRef);
     procedure ReadPurchase(out P: TPurchase);
@@ -384,6 +385,7 @@ begin
   { PRAGMA foreign_keys внутри транзакции SQLite игнорирует, поэтому включаем его
     до старта транзакции схемы — прямым вызовом на соединении. }
   FConn.ExecuteDirect('PRAGMA foreign_keys = ON');
+  FConn.ExecuteDirect('PRAGMA busy_timeout = 5000');
   { ExecSQL сам стартует транзакцию (MaybeStartTransaction): всё выполняется в ней,
     в конце — один Commit. }
   try
@@ -1204,21 +1206,26 @@ procedure TStore.SaveQuote(const Q: TQuote);
 begin
   BeginTx;
   try
-    FQ.Close;
-    FQ.SQL.Text := 'INSERT INTO quote(coin_id, cur_id, price, fetched_at)'
-      + ' VALUES(:cid, :cur, :price, :fetched)'
-      + ' ON CONFLICT(coin_id, cur_id) DO UPDATE SET price = excluded.price,'
-      + ' fetched_at = excluded.fetched_at';
-    SetParam('cid', Q.CoinID);
-    SetParam('cur', Q.CurID);
-    SetParam('price', Q.Price);
-    SetParam('fetched', Q.FetchedAt);
-    FQ.ExecSQL;
+    SaveQuoteRow(Q);
     EndTx;
   except
     AbortTx;
     raise;
   end;
+end;
+
+procedure TStore.SaveQuoteRow(const Q: TQuote);
+begin
+  FQ.Close;
+  FQ.SQL.Text := 'INSERT INTO quote(coin_id, cur_id, price, fetched_at)'
+    + ' VALUES(:cid, :cur, :price, :fetched)'
+    + ' ON CONFLICT(coin_id, cur_id) DO UPDATE SET price = excluded.price,'
+    + ' fetched_at = excluded.fetched_at';
+  SetParam('cid', Q.CoinID);
+  SetParam('cur', Q.CurID);
+  SetParam('price', Q.Price);
+  SetParam('fetched', Q.FetchedAt);
+  FQ.ExecSQL;
 end;
 
 procedure TStore.SaveQuotes(const AQuotes: TQuotes);
@@ -1230,18 +1237,7 @@ begin
   BeginTx;
   try
     for I := 0 to High(AQuotes) do
-    begin
-      FQ.Close;
-      FQ.SQL.Text := 'INSERT INTO quote(coin_id, cur_id, price, fetched_at)'
-        + ' VALUES(:cid, :cur, :price, :fetched)'
-        + ' ON CONFLICT(coin_id, cur_id) DO UPDATE SET price = excluded.price,'
-        + ' fetched_at = excluded.fetched_at';
-      SetParam('cid', AQuotes[I].CoinID);
-      SetParam('cur', AQuotes[I].CurID);
-      SetParam('price', AQuotes[I].Price);
-      SetParam('fetched', AQuotes[I].FetchedAt);
-      FQ.ExecSQL;
-    end;
+      SaveQuoteRow(AQuotes[I]);
     EndTx;
   except
     AbortTx;

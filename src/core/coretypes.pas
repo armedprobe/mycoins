@@ -8,7 +8,7 @@ unit CoreTypes;
 interface
 
 uses
-  SysUtils;
+  SysUtils, DateUtils;
 
 const
   { Масштабы хранения (spec/2-model.md, раздел «Точность значений»). }
@@ -34,6 +34,8 @@ const
 
   { Допустимые валюты расчёта (spec/2-model.md §2.7). }
   CalcCurrencies: array [0..1] of string = ('usd', 'byn');
+
+function UtcNowIso: string;
 
   { Произвольные операции: падение на нарушение инвариантов модели. }
 type
@@ -173,5 +175,11 @@ type
   TLotPicks = array of TLotPick;
 
 implementation
+
+function UtcNowIso: string;
+begin
+  Result := FormatDateTime('yyyy-mm-dd"T"hh:nn:ss"Z"',
+    LocalTimeToUniversal(Now));
+end;
 
 end.

@@ -123,6 +123,7 @@ type
     FHasDisplayRate: Boolean;
     FAssetsState: TGridState;
     FAssetsFocusCoin: string;
+    FLastReloadReason: string;
     procedure PlaceOnMonitorAt(const AValue: string);
     procedure CreateGrid;
     procedure SetupAssetsView;
@@ -925,6 +926,7 @@ var
   FocusOp: TOpRow;
   HasDealFocus: Boolean;
 begin
+  FLastReloadReason := '';
   OldMode := FView.Mode;
   DealState := Default(TGridState);
   HasDealFocus := False;
@@ -981,6 +983,7 @@ begin
     RestoreAssetsView(OldMode = vmCoinDeals);
     UpdateStatus;
   end;
+  FLastReloadReason := Reason;
   if Reason <> '' then
     Say(Reason);
 end;
@@ -1484,6 +1487,8 @@ begin
     Exit;
   Reload;
   CmdMsg := Format(rsQuotesUpdatedTime, [FormatDateTime('hh:nn', Now)]);
+  if FLastReloadReason <> '' then
+    CmdMsg := Format(rsTwoMessages, [CmdMsg, FLastReloadReason]);
   Say(CmdMsg);
 end;
 

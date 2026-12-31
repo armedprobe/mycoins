@@ -9,7 +9,7 @@ unit CoreQuoteRefresh;
 interface
 
 uses
-  Classes, SysUtils, DateUtils, SyncObjs, CoreTypes, CoreStore;
+  Classes, SysUtils, SyncObjs, CoreTypes, CoreStore;
 
 type
   TQuoteFetchFunc = function(const ACoinIDs: TQuoteCoinIDs; out AQuotes: TQuotes;
@@ -57,6 +57,8 @@ type
   TQuoteWorker = class(TThread)
   private
     FOwner: TQuoteRefresher;
+    FDbPath: string;
+    FFetch: TQuoteFetchFunc;
     FEvent: TEvent;
     FCrit: TCriticalSection;
     FNotifyCrit: TCriticalSection;
@@ -67,6 +69,7 @@ type
     FActiveCoins: TQuoteCoinIDs;
     FActiveGen: Integer;
     FGeneration: Integer;
+    FInFetch: Boolean;
     FPending: array of TQuoteRefreshResult;
     function CoinCoveredLocked(const ACoinID: string): Boolean;
     function IsCurrent(AGen: Integer): Boolean;
@@ -77,11 +80,14 @@ type
     procedure Publish(const AResult: TQuoteRefreshResult);
     procedure DeliverPending;
   public
-    constructor Create(AOwner: TQuoteRefresher);
+    constructor Create(AOwner: TQuoteRefresher; const ADbPath: string;
+      AFetch: TQuoteFetchFunc);
     destructor Destroy; override;
     function RequestFull: Boolean;
     function RequestCoin(const ACoinID: string): Boolean;
     function IsBusy: Boolean;
+    function InFetch: Boolean;
+    procedure Detach;
     procedure Cancel;
   protected
     procedure Execute; override;
@@ -89,6 +95,7 @@ type
 
 resourcestring
   rsQuoteFetchFailed = 'не удалось получить котировки';
+  rsQuoteNoData = 'нет данных в ответе';
 
 function ContainsCoin(const ACoins: TQuoteCoinIDs; const ACoinID: string): Boolean;
 var
@@ -105,18 +112,15 @@ begin
   Result := Copy(ACoins, 0, Length(ACoins));
 end;
 
-function UtcNowIso: string;
-begin
-  Result := FormatDateTime('yyyy-mm-dd"T"hh:nn:ss"Z"',
-    LocalTimeToUniversal(Now));
-end;
-
 { TQuoteWorker }
 
-constructor TQuoteWorker.Create(AOwner: TQuoteRefresher);
+constructor TQuoteWorker.Create(AOwner: TQuoteRefresher; const ADbPath: string;
+  AFetch: TQuoteFetchFunc);
 begin
   inherited Create(True);
   FOwner := AOwner;
+  FDbPath := ADbPath;
+  FFetch := AFetch;
   FCrit := TCriticalSection.Create;
   FNotifyCrit := TCriticalSection.Create;
   FEvent := TEvent.Create(nil, True, False, '');
@@ -127,6 +131,7 @@ begin
   FActiveCoins := nil;
   FActiveGen := -1;
   FGeneration := 0;
+  FInFetch := False;
   FPending := nil;
   FreeOnTerminate := False;
   Start;
@@ -197,6 +202,26 @@ begin
   FCrit.Enter;
   try
     Result := FActive or (Length(FQueue) > 0);
+  finally
+    FCrit.Leave;
+  end;
+end;
+
+function TQuoteWorker.InFetch: Boolean;
+begin
+  FCrit.Enter;
+  try
+    Result := FInFetch;
+  finally
+    FCrit.Leave;
+  end;
+end;
+
+procedure TQuoteWorker.Detach;
+begin
+  FCrit.Enter;
+  try
+    FOwner := nil;
   finally
     FCrit.Leave;
   end;
@@ -319,9 +344,20 @@ begin
   Res := Default(TQuoteRefreshResult);
   try
     try
+      if not IsCurrent(AGen) then
+        Exit;
       Store := TStore.Create;
-      Store.Open(FOwner.FDbPath);
-      Used := Store.ListUsedCoins;
+      try
+        Store.Open(FDbPath);
+        Used := Store.ListUsedCoins;
+      finally
+        try
+          Store.Close;
+        except
+        end;
+        Store.Free;
+        Store := nil;
+      end;
       SetLength(UsedIDs, Length(Used));
       for I := 0 to High(Used) do
         UsedIDs[I] := Used[I].ID;
@@ -360,19 +396,35 @@ begin
       finally
         FCrit.Leave;
       end;
-      if not IsCurrent(AGen) then
-        Exit;
 
       RawQuotes := nil;
       Err := '';
+      FetchOk := False;
+      FCrit.Enter;
       try
-        FetchOk := FOwner.FFetch(Coins, RawQuotes, Err);
-      except
-        on E: Exception do
-        begin
-          FetchOk := False;
-          Err := E.Message;
-          RawQuotes := nil;
+        if (FGeneration <> AGen) or Terminated then
+          Exit;
+        FInFetch := True;
+      finally
+        FCrit.Leave;
+      end;
+      try
+        try
+          FetchOk := FFetch(Coins, RawQuotes, Err);
+        except
+          on E: Exception do
+          begin
+            FetchOk := False;
+            Err := E.Message;
+            RawQuotes := nil;
+          end;
+        end;
+      finally
+        FCrit.Enter;
+        try
+          FInFetch := False;
+        finally
+          FCrit.Leave;
         end;
       end;
       if not IsCurrent(AGen) then
@@ -414,7 +466,21 @@ begin
       end;
       Res.UpdatedCount := Length(ToSave);
       Res.MissingCoins := Missing;
+      if (Length(ToSave) = 0) and (Length(Missing) > 0) then
+      begin
+        Res.ErrorText := rsQuoteNoData;
+        if IsCurrent(AGen) then
+          Publish(Res);
+        Exit;
+      end;
 
+      if not IsCurrent(AGen) then
+        Exit;
+      if Length(ToSave) > 0 then
+      begin
+        Store := TStore.Create;
+        Store.Open(FDbPath);
+      end;
       Current := False;
       FCrit.Enter;
       try
@@ -422,7 +488,7 @@ begin
         begin
           Current := True;
           try
-            if Length(ToSave) > 0 then
+            if Assigned(Store) then
               Store.SaveQuotes(ToSave);
           except
             on E: Exception do
@@ -435,6 +501,15 @@ begin
         end;
       finally
         FCrit.Leave;
+      end;
+      if Assigned(Store) then
+      begin
+        try
+          Store.Close;
+        except
+        end;
+        Store.Free;
+        Store := nil;
       end;
       if Current then
         Publish(Res);
@@ -494,7 +569,7 @@ begin
   FDbPath := ADbPath;
   FFetch := AFetch;
   FOnDone := nil;
-  FWorker := TQuoteWorker.Create(Self);
+  FWorker := TQuoteWorker.Create(Self, ADbPath, AFetch);
 end;
 
 destructor TQuoteRefresher.Destroy;
@@ -504,12 +579,22 @@ begin
   if Assigned(FWorker) then
   begin
     Worker := TQuoteWorker(FWorker);
-    Worker.Cancel;
-    Worker.Terminate;
-    Worker.FEvent.SetEvent;
-    Worker.WaitFor;
-    FWorker.Free;
     FWorker := nil;
+    Worker.Cancel;
+    if Worker.InFetch then
+    begin
+      Worker.Detach;
+      Worker.FreeOnTerminate := True;
+      Worker.Terminate;
+      Worker.FEvent.SetEvent;
+    end
+    else
+    begin
+      Worker.Terminate;
+      Worker.FEvent.SetEvent;
+      Worker.WaitFor;
+      Worker.Free;
+    end;
   end;
   inherited Destroy;
 end;

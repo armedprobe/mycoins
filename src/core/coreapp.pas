@@ -179,12 +179,6 @@ begin
   Result := True;
 end;
 
-function UtcNowIso: string;
-begin
-  Result := FormatDateTime('yyyy-mm-dd"T"hh:nn:ss"Z"',
-    LocalTimeToUniversal(Now));
-end;
-
 function TCoreApp.ParseInt64(const S: string; ADefault: Int64): Int64;
 begin
   if not TryStrToInt64(S, Result) then
