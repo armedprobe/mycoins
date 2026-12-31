@@ -163,6 +163,11 @@
         <UnitName Value="CoreCsvImport"/>
       </Unit>
       <Unit>
+        <Filename Value="src/core/corequoterefresh.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="CoreQuoteRefresh"/>
+      </Unit>
+      <Unit>
         <Filename Value="src/infra/infracoingecko.pas"/>
         <IsPartOfProject Value="True"/>
         <UnitName Value="InfraCoinGecko"/>

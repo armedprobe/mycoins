@@ -116,6 +116,7 @@ type
     FetchedAt: string;
   end;
   TQuotes = array of TQuote;
+  TQuoteCoinIDs = array of string;
 
   { Операция для показа в гриде (покупка-партия или продажа). }
   TOpRow = record

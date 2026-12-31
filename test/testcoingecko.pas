@@ -16,6 +16,10 @@ type
     procedure TestEmptyArrayError;
     procedure TestAllWithoutMarketCapIsLoadError;
     procedure TestValidateLoadedCoinsNeedsTickerAndCap;
+    procedure TestParseSimplePricesFull;
+    procedure TestParseSimplePricesPartialAndNoPrice;
+    procedure TestParseSimplePricesEmptyObject;
+    procedure TestParseSimplePricesBadFormat;
   end;
 
 implementation
@@ -128,6 +132,99 @@ begin
   AssertTrue('монета с тикером и капитализацией на пороге подходит',
     ValidateLoadedCoins(Coins, 20000000, Err));
   AssertEquals('ошибки нет', '', Err);
+end;
+
+procedure TTestCoinGecko.TestParseSimplePricesFull;
+var
+  IDs: TQuoteCoinIDs;
+  Quotes: TQuotes;
+  Err: string;
+begin
+  SetLength(IDs, 2);
+  IDs[0] := 'bitcoin';
+  IDs[1] := 'ethereum';
+  Quotes := nil;
+  AssertTrue('ответ разобран', ParseSimplePrices(
+    '{"bitcoin":{"usd":50000.5},"ethereum":{"usd":3000}}',
+    IDs, Quotes, Err));
+  AssertEquals('ошибки нет', '', Err);
+  AssertEquals('две котировки', 2, Length(Quotes));
+  AssertEquals('монета bitcoin', 'bitcoin', Quotes[0].CoinID);
+  AssertEquals('валюта usd', 'usd', Quotes[0].CurID);
+  AssertEquals('цена bitcoin в масштабе 1e8', Int64(5000050000000),
+    Quotes[0].Price);
+  AssertEquals('монета ethereum', 'ethereum', Quotes[1].CoinID);
+  AssertEquals('цена ethereum в масштабе 1e8', Int64(300000000000),
+    Quotes[1].Price);
+end;
+
+procedure TTestCoinGecko.TestParseSimplePricesPartialAndNoPrice;
+var
+  IDs: TQuoteCoinIDs;
+  Quotes: TQuotes;
+  Err: string;
+begin
+  SetLength(IDs, 3);
+  IDs[0] := 'bitcoin';
+  IDs[1] := 'ethereum';
+  IDs[2] := 'litecoin';
+  Quotes := nil;
+  AssertTrue('ответ разобран', ParseSimplePrices(
+    '{"bitcoin":{"usd":10},"ethereum":{"usd":null},"litecoin":{}}',
+    IDs, Quotes, Err));
+  AssertEquals('ошибки нет', '', Err);
+  AssertEquals('только монета с ценой', 1, Length(Quotes));
+  AssertEquals('это bitcoin', 'bitcoin', Quotes[0].CoinID);
+  AssertEquals('цена bitcoin', Int64(1000000000), Quotes[0].Price);
+end;
+
+procedure TTestCoinGecko.TestParseSimplePricesEmptyObject;
+var
+  IDs: TQuoteCoinIDs;
+  Quotes: TQuotes;
+  Err: string;
+begin
+  SetLength(IDs, 1);
+  IDs[0] := 'bitcoin';
+  Quotes := nil;
+  AssertTrue('пустой объект — корректный ответ без котировок',
+    ParseSimplePrices('{}', IDs, Quotes, Err));
+  AssertEquals('котировок нет', 0, Length(Quotes));
+  AssertEquals('ошибки нет', '', Err);
+end;
+
+procedure TTestCoinGecko.TestParseSimplePricesBadFormat;
+var
+  IDs: TQuoteCoinIDs;
+  Quotes: TQuotes;
+  Err: string;
+begin
+  SetLength(IDs, 1);
+  IDs[0] := 'bitcoin';
+
+  Quotes := nil;
+  Err := '';
+  AssertFalse('пустой ответ — ошибка',
+    ParseSimplePrices('', IDs, Quotes, Err));
+  AssertTrue('есть текст ошибки', Err <> '');
+
+  Quotes := nil;
+  Err := '';
+  AssertFalse('некорректный JSON — ошибка',
+    ParseSimplePrices('not-json', IDs, Quotes, Err));
+  AssertTrue('есть текст ошибки', Err <> '');
+
+  Quotes := nil;
+  Err := '';
+  AssertFalse('массив вместо объекта — ошибка',
+    ParseSimplePrices('[]', IDs, Quotes, Err));
+  AssertTrue('есть текст ошибки', Err <> '');
+
+  Quotes := nil;
+  Err := '';
+  AssertFalse('нечисловая цена — ошибка',
+    ParseSimplePrices('{"bitcoin":{"usd":"abc"}}', IDs, Quotes, Err));
+  AssertTrue('есть текст ошибки', Err <> '');
 end;
 
 initialization

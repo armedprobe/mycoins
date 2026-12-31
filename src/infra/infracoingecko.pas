@@ -33,6 +33,17 @@ function ValidateLoadedCoins(const ACoins: TCoinRefs; AMinMarketCap: Int64;
 function CoinGeckoFetchPrice(const ACoinID, ACurID: string;
   out APrice: Int64; out AError: string): Boolean;
 
+{ Разбор ответа /simple/price для набора монет в usd: возвращает котировку
+  для каждой запрошенной монеты, которая есть в ответе с положительной ценой.
+  Монета без цены пропускается; некорректный JSON или форма ответа — ошибка. }
+function ParseSimplePrices(const ARaw: string; const ACoinIDs: TQuoteCoinIDs;
+  out AQuotes: TQuotes; out AError: string): Boolean;
+
+{ GET /api/v3/simple/price?ids=..&vs_currencies=usd одним запросом на набор
+  монет. Возвращает False + AError при сбое сети или неподходящем ответе. }
+function CoinGeckoFetchQuotes(const ACoinIDs: TQuoteCoinIDs;
+  out AQuotes: TQuotes; out AError: string): Boolean;
+
 implementation
 
 uses
@@ -58,6 +69,8 @@ begin
   H := TFPHTTPClient.Create(nil);
   try
     H.AllowRedirect := True;
+    H.ConnectTimeout := 5000;
+    H.IOTimeout := 10000;
     H.AddHeader('User-Agent', 'mycoins/0.1');
     try
       Result := H.Get(AURL);
@@ -240,6 +253,114 @@ begin
     on E: Exception do
       AError := E.Message;
   end;
+end;
+
+function ParseSimplePrices(const ARaw: string; const ACoinIDs: TQuoteCoinIDs;
+  out AQuotes: TQuotes; out AError: string): Boolean;
+var
+  J, Data, Val: TJSONData;
+  Obj, CoinObj: TJSONObject;
+  I, JIdx: Integer;
+  Price: Int64;
+  Q: TQuote;
+  Duplicate: Boolean;
+begin
+  Result := False;
+  AQuotes := nil;
+  AError := '';
+  if Trim(ARaw) = '' then
+  begin
+    AError := rsUnexpectedPrice;
+    Exit;
+  end;
+  try
+    J := GetJSON(ARaw);
+    try
+      if not (J is TJSONObject) then
+      begin
+        AError := rsUnexpectedPrice;
+        Exit;
+      end;
+      Obj := TJSONObject(J);
+      for I := 0 to High(ACoinIDs) do
+      begin
+        Data := Obj.Find(ACoinIDs[I]);
+        if Data = nil then
+          Continue;
+        if not (Data is TJSONObject) then
+        begin
+          AQuotes := nil;
+          AError := rsUnexpectedPrice;
+          Exit;
+        end;
+        CoinObj := TJSONObject(Data);
+        Val := CoinObj.Find(DefaultBaseCur);
+        if (Val = nil) or Val.IsNull then
+          Continue;
+        if Val.JSONType <> jtNumber then
+        begin
+          AQuotes := nil;
+          AError := rsUnexpectedPrice;
+          Exit;
+        end;
+        Price := Round(Val.AsFloat * ScalePrice);
+        if Price <= 0 then
+          Continue;
+        Duplicate := False;
+        for JIdx := 0 to High(AQuotes) do
+          if AQuotes[JIdx].CoinID = ACoinIDs[I] then
+          begin
+            Duplicate := True;
+            Break;
+          end;
+        if Duplicate then
+          Continue;
+        Q.CoinID := ACoinIDs[I];
+        Q.CurID := DefaultBaseCur;
+        Q.Price := Price;
+        Q.FetchedAt := '';
+        SetLength(AQuotes, Length(AQuotes) + 1);
+        AQuotes[High(AQuotes)] := Q;
+      end;
+      Result := True;
+    finally
+      J.Free;
+    end;
+  except
+    on E: Exception do
+    begin
+      AQuotes := nil;
+      AError := E.Message;
+    end;
+  end;
+end;
+
+function CoinGeckoFetchQuotes(const ACoinIDs: TQuoteCoinIDs;
+  out AQuotes: TQuotes; out AError: string): Boolean;
+var
+  Raw, Err, IDs: string;
+  I: Integer;
+begin
+  Result := False;
+  AQuotes := nil;
+  AError := '';
+  if Length(ACoinIDs) = 0 then
+    Exit(True);
+  IDs := '';
+  for I := 0 to High(ACoinIDs) do
+  begin
+    if IDs <> '' then
+      IDs := IDs + ',';
+    IDs := IDs + ACoinIDs[I];
+  end;
+  Raw := GetURL(BaseURL + '/simple/price?ids=' + IDs
+    + '&vs_currencies=' + DefaultBaseCur, Err);
+  if Err <> '' then
+  begin
+    AError := Err;
+    Exit;
+  end;
+  Result := ParseSimplePrices(Raw, ACoinIDs, AQuotes, AError);
 end;
 
 end.

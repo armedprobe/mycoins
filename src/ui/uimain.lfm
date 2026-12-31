@@ -204,9 +204,6 @@ object FormMain: TFormMain
       object mnuRefreshRates: TMenuItem
         Action = actRefreshRates
       end
-      object mnuRefreshQuotes: TMenuItem
-        Action = actRefreshQuotes
-      end
       object mnuRefreshCoins: TMenuItem
         Action = actRefreshCoins
       end
@@ -218,6 +215,9 @@ object FormMain: TFormMain
       end
       object mnuSmallBalances: TMenuItem
         Action = actSmallBalances
+      end
+      object mnuRefreshQuotes: TMenuItem
+        Action = actRefreshQuotes
       end
     end
     object mnuHelp: TMenuItem
@@ -310,6 +310,7 @@ object FormMain: TFormMain
     object actRefreshQuotes: TAction
       Category = 'Сервис'
       Caption = 'Обновить ко&тировки'
+      ShortCut = 16466
       OnExecute = RefreshQuotesExecute
     end
     object actRefreshCoins: TAction

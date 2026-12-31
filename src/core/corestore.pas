@@ -81,6 +81,7 @@ type
     function ListQuotes: TQuotes;
     function GetQuote(const ACoinID, ACurID: string; out Q: TQuote): Boolean;
     procedure SaveQuote(const Q: TQuote);
+    procedure SaveQuotes(const AQuotes: TQuotes);
 
     function GetFxRate(const ACurID, ABaseCurID: string; out R: TFxRate): Boolean;
     procedure SaveFxRate(const R: TFxRate);
@@ -1213,6 +1214,34 @@ begin
     SetParam('price', Q.Price);
     SetParam('fetched', Q.FetchedAt);
     FQ.ExecSQL;
+    EndTx;
+  except
+    AbortTx;
+    raise;
+  end;
+end;
+
+procedure TStore.SaveQuotes(const AQuotes: TQuotes);
+var
+  I: Integer;
+begin
+  if Length(AQuotes) = 0 then
+    Exit;
+  BeginTx;
+  try
+    for I := 0 to High(AQuotes) do
+    begin
+      FQ.Close;
+      FQ.SQL.Text := 'INSERT INTO quote(coin_id, cur_id, price, fetched_at)'
+        + ' VALUES(:cid, :cur, :price, :fetched)'
+        + ' ON CONFLICT(coin_id, cur_id) DO UPDATE SET price = excluded.price,'
+        + ' fetched_at = excluded.fetched_at';
+      SetParam('cid', AQuotes[I].CoinID);
+      SetParam('cur', AQuotes[I].CurID);
+      SetParam('price', AQuotes[I].Price);
+      SetParam('fetched', AQuotes[I].FetchedAt);
+      FQ.ExecSQL;
+    end;
     EndTx;
   except
     AbortTx;

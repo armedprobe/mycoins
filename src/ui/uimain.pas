@@ -15,6 +15,7 @@ uses
   UINumFmt, UIGrid, UIBuyForm, UISellForm, UICsvImportForm,
   UICsvImportResult,
   CoreTypes, CoreView, CoreApp, CoreAppDb, CoreCoinList, CoreCsvImport,
+  CoreQuoteRefresh,
   UIDialogs, UIStartupForm,
   InfraCoinGecko, InfraNbrb;
 
@@ -109,6 +110,7 @@ type
   private
     FApp: TCoreApp;
     FAppDb: TAppDb;
+    FRefresher: TQuoteRefresher;
     FView: TMainView;
     FGrid: TGridCard;
     FRecentPaths: TRecentPaths;
@@ -147,6 +149,10 @@ type
     function DisplayPnl(AValueUSD: Double): string;
     function FocusedRowIsOp: Boolean;
     procedure Say(const Msg: string);
+    procedure StartRefresher;
+    procedure StopRefresher;
+    procedure StartupQuotes(Data: PtrInt);
+    procedure QuotesDone(const AResult: TQuoteRefreshResult);
     function ViewRowCount: Integer;
     procedure UpdateStatus;
     procedure UpdateAssetsStatus;
@@ -195,9 +201,9 @@ resourcestring
   rsRatesError = 'Курсы: %s';
   rsRatesUpdated = 'Курсы обновлены: %d пар';
   rsRatesUpToDate = 'Курсы уже обновлены сегодня (UTC)';
-  rsQuotesPartial = 'Котировки: %d обновлено, %d не обновлено (%s)';
-  rsQuotesNoData = 'нет данных';
-  rsQuotesUpdated = 'Котировки обновлены: %d';
+  rsQuotesUpdatedTime = 'Котировки обновлены: %s';
+  rsQuotesFailed = 'Котировки не обновлены: %s';
+  rsQuotesAlready = 'Котировки уже обновляются';
   rsCoinsError = 'Загрузка монет: %s';
   rsCoinsImported = 'Загружено монет: %d';
   rsNotImplemented = 'Ещё не реализовано: %s';
@@ -266,6 +272,7 @@ begin
 
   FApp := TCoreApp.Create;
   FAppDb := TAppDb.Create;
+  FRefresher := nil;
   FView := TMainView.Create;
   FDefaultDataDir := IncludeTrailingPathDelimiter(GetUserDir)
     + rsDefaultDataDirName;
@@ -347,18 +354,23 @@ begin
   FAssetsFocusCoin := '';
   RefreshRecentMenu;
   Reload;
+  StartRefresher;
+  Application.QueueAsyncCall(@StartupQuotes, 0);
   ActiveControl := FGrid;
   Result := True;
 end;
 
 procedure TFormMain.FormClose(Sender: TObject; var CloseAction: TCloseAction);
 begin
+  StopRefresher;
   if Assigned(FApp) then
     FApp.Close;
 end;
 
 procedure TFormMain.FormDestroy(Sender: TObject);
 begin
+  Application.RemoveAsyncCalls(Self);
+  StopRefresher;
   if Assigned(FApp) then
   begin
     FApp.Close;
@@ -443,6 +455,7 @@ end;
 
 procedure TFormMain.SwitchDatabase;
 begin
+  StopRefresher;
   FView.BackToList;
   SetupAssetsView;
   FAssetsState := FGrid.GetState;
@@ -451,6 +464,7 @@ begin
   UpdateCaption;
   RefreshRecentMenu;
   Reload;
+  StartRefresher;
   ActiveControl := FGrid;
 end;
 
@@ -466,9 +480,11 @@ begin
   P := ShowOpenDbDialog(rsOpenDbTitle, Dir);
   if P = '' then
     Exit;
+  StopRefresher;
   Res := FApp.OpenExisting(P);
   if Res.Outcome <> fooOk then
   begin
+    StartRefresher;
     Say(Res.Message);
     Exit;
   end;
@@ -493,15 +509,20 @@ begin
     rsDefaultNewDbName);
   if P = '' then
     Exit;
+  StopRefresher;
   Res := FApp.CreateNew(P, False);
   if Res.Outcome = fooOverwriteNeeded then
   begin
     if not ConfirmOverwriteFile(P) then
+    begin
+      StartRefresher;
       Exit;
+    end;
     Res := FApp.CreateNew(P, True);
   end;
   if Res.Outcome <> fooOk then
   begin
+    StartRefresher;
     Say(Res.Message);
     Exit;
   end;
@@ -577,15 +598,20 @@ begin
   P := ShowSaveDbDialog(rsMoveDbTitle, Dir, ExtractFileName(OldPath));
   if P = '' then
     Exit;
+  StopRefresher;
   Res := FApp.MoveDb(P, False);
   if Res.Outcome = fooOverwriteNeeded then
   begin
     if not ConfirmOverwriteFile(P) then
+    begin
+      StartRefresher;
       Exit;
+    end;
     Res := FApp.MoveDb(P, True);
   end;
   if Res.Outcome <> fooOk then
   begin
+    StartRefresher;
     Say(Res.Message);
     Exit;
   end;
@@ -631,9 +657,11 @@ begin
       Say(Format(rsRecentMissing, [P]));
     Exit;
   end;
+  StopRefresher;
   Res := FApp.OpenExisting(P);
   if Res.Outcome <> fooOk then
   begin
+    StartRefresher;
     Say(Res.Message);
     Exit;
   end;
@@ -848,6 +876,8 @@ begin
   BuildDeals(Coin);
   SetupDealsView;
   FGrid.LoadItems(ViewRowCount);
+  if Assigned(FRefresher) then
+    FRefresher.RequestCoin(Coin);
   UpdateStatus;
   FGrid.SetFocus;
 end;
@@ -1114,40 +1144,11 @@ begin
 end;
 
 procedure TFormMain.RefreshQuotesExecute(Sender: TObject);
-var
-  I: Integer;
-  Price: Int64;
-  Err, FirstErr, Msg: string;
-  N, Failed: Integer;
 begin
-  N := 0;
-  Failed := 0;
-  FirstErr := '';
-  for I := 0 to High(FPositions) do
-  begin
-    Err := '';
-    if CoinGeckoFetchPrice(FPositions[I].CoinID, DefaultBaseCur, Price, Err) then
-    begin
-      FApp.SetQuote(FPositions[I].CoinID, DefaultBaseCur, Price);
-      Inc(N);
-    end
-    else
-    begin
-      Inc(Failed);
-      if (Err <> '') and (FirstErr = '') then
-        FirstErr := Err;
-    end;
-  end;
-  if Failed > 0 then
-  begin
-    if FirstErr = '' then
-      FirstErr := rsQuotesNoData;
-    Msg := Format(rsQuotesPartial, [N, Failed, FirstErr]);
-  end
-  else
-    Msg := Format(rsQuotesUpdated, [N]);
-  Reload;
-  Say(Msg);
+  if not Assigned(FRefresher) then
+    Exit;
+  if not FRefresher.RequestFull then
+    Say(rsQuotesAlready);
 end;
 
 procedure TFormMain.RefreshCoinsExecute(Sender: TObject);
@@ -1443,6 +1444,47 @@ end;
 procedure TFormMain.Say(const Msg: string);
 begin
   sbMain.SimpleText := Msg;
+end;
+
+procedure TFormMain.StopRefresher;
+begin
+  if Assigned(FRefresher) then
+  begin
+    FRefresher.OnDone := nil;
+    FRefresher.Free;
+    FRefresher := nil;
+  end;
+end;
+
+procedure TFormMain.StartRefresher;
+begin
+  StopRefresher;
+  if FApp.CurrentPath = '' then
+    Exit;
+  FRefresher := TQuoteRefresher.Create(FApp.CurrentPath, @CoinGeckoFetchQuotes);
+  FRefresher.OnDone := @QuotesDone;
+end;
+
+procedure TFormMain.StartupQuotes(Data: PtrInt);
+begin
+  if Assigned(FRefresher) then
+    FRefresher.RequestFull;
+end;
+
+procedure TFormMain.QuotesDone(const AResult: TQuoteRefreshResult);
+var
+  CmdMsg: string;
+begin
+  if AResult.ErrorText <> '' then
+  begin
+    Say(Format(rsQuotesFailed, [AResult.ErrorText]));
+    Exit;
+  end;
+  if (AResult.UpdatedCount = 0) and (Length(AResult.MissingCoins) = 0) then
+    Exit;
+  Reload;
+  CmdMsg := Format(rsQuotesUpdatedTime, [FormatDateTime('hh:nn', Now)]);
+  Say(CmdMsg);
 end;
 
 procedure TFormMain.OpenFocusedRow;

@@ -4,7 +4,7 @@ program test_mycoins;
 
 uses
   Classes, consoletestrunner, TestCalc, TestCoinList, TestCoinGecko, TestStore,
-  TestCsvImport, TestView, TestAppDb, TestDbFiles;
+  TestCsvImport, TestView, TestAppDb, TestDbFiles, TestQuoteRefresh;
 
 var
   App: TTestRunner;
