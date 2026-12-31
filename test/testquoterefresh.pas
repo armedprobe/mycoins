@@ -42,6 +42,7 @@ type
     procedure TestDestroyDuringFetchReturnsImmediately;
     procedure TestDuplicateCoinCoveredByActiveFull;
     procedure TestCoinNotInActiveFullQueued;
+    procedure TestFullRefreshQueuedBehindCoin;
     procedure TestRepeatedFullDoesNotStartSecondRequest;
     procedure TestQuoteStoragePersistsAndReplaces;
     procedure TestSaveQuotesAtomic;
@@ -642,6 +643,43 @@ begin
 
   AssertEquals('выполнен один запрос', 1, FetchCallCount);
   AssertEquals('получен один результат', 1, Length(FResults));
+end;
+
+procedure TTestQuoteRefresh.TestFullRefreshQueuedBehindCoin;
+var
+  I: Integer;
+  Price: Int64;
+begin
+  AddBuy('coin-a', FApp.DefaultPortfolioID);
+  AddBuy('coin-b', FApp.DefaultPortfolioID);
+  AddFakeQuote('coin-a', 10 * ScalePrice);
+  AddFakeQuote('coin-b', 20 * ScalePrice);
+  FakeBlock := True;
+  CreateRefresher;
+
+  AssertTrue('обновление монеты запущено',
+    FRefresher.RequestCoin('coin-a'));
+  AssertTrue('запрос начался',
+    FakeStarted.WaitFor(5000) = wrSignaled);
+  AssertTrue('полное обновление встало в очередь за монетой',
+    FRefresher.RequestFull);
+  AssertFalse('повторное полное обновление не ставится в очередь',
+    FRefresher.RequestFull);
+  FakeRelease.SetEvent;
+  WaitIdle;
+
+  AssertEquals('два запроса', 2, FetchCallCount);
+  AssertEquals('первый запрос — одна монета', 1,
+    Length(FetchRequests[0]));
+  AssertEquals('это coin-a', 'coin-a', FetchRequests[0][0]);
+  AssertEquals('второй запрос — все монеты со сделками', 2,
+    Length(FetchRequests[1]));
+  AssertEquals('два результата', 2, Length(FResults));
+  AssertTrue('coin-a сохранена', FApp.GetQuote('coin-a', 'usd', Price));
+  AssertTrue('coin-b сохранена', FApp.GetQuote('coin-b', 'usd', Price));
+  for I := 0 to High(FetchRequests[1]) do
+    AssertTrue('в полном запросе только используемые монеты',
+      (FetchRequests[1][I] = 'coin-a') or (FetchRequests[1][I] = 'coin-b'));
 end;
 
 procedure TTestQuoteRefresh.TestQuoteStoragePersistsAndReplaces;

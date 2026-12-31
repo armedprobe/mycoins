@@ -23,28 +23,6 @@ type
 
   TQuoteRefreshDoneEvent = procedure(const AResult: TQuoteRefreshResult) of object;
 
-  TQuoteRefresher = class
-  private
-    FDbPath: string;
-    FFetch: TQuoteFetchFunc;
-    FOnDone: TQuoteRefreshDoneEvent;
-    FWorker: TObject;
-    function GetIsBusy: Boolean;
-  public
-    constructor Create(const ADbPath: string; AFetch: TQuoteFetchFunc);
-    destructor Destroy; override;
-    property OnDone: TQuoteRefreshDoneEvent read FOnDone write FOnDone;
-    property IsBusy: Boolean read GetIsBusy;
-    { False — полное обновление уже выполняется или ожидает выполнения. }
-    function RequestFull: Boolean;
-    { True — монета охвачена текущим запросом или поставлена в очередь. }
-    function RequestCoin(const ACoinID: string): Boolean;
-    procedure Cancel;
-  end;
-
-implementation
-
-type
   TQuoteRequestKind = (qrkFull, qrkCoin);
 
   TQuoteRequest = record
@@ -54,14 +32,13 @@ type
 
   TQuoteRequests = array of TQuoteRequest;
 
-  TQuoteWorker = class(TThread)
+  TQuoteRefresher = class(TThread)
   private
-    FOwner: TQuoteRefresher;
     FDbPath: string;
     FFetch: TQuoteFetchFunc;
+    FOnDone: TQuoteRefreshDoneEvent;
     FEvent: TEvent;
     FCrit: TCriticalSection;
-    FNotifyCrit: TCriticalSection;
     FQueue: TQuoteRequests;
     FActive: Boolean;
     FActiveKind: TQuoteRequestKind;
@@ -70,28 +47,35 @@ type
     FActiveGen: Integer;
     FGeneration: Integer;
     FInFetch: Boolean;
+    FDetached: Boolean;
     FPending: array of TQuoteRefreshResult;
     function CoinCoveredLocked(const ACoinID: string): Boolean;
+    function GetIsBusy: Boolean;
     function IsCurrent(AGen: Integer): Boolean;
     function PopRequest(out AReq: TQuoteRequest; out AGen: Integer): Boolean;
+    function InFetch: Boolean;
+    procedure AddRequestLocked(AKind: TQuoteRequestKind;
+      const ACoinID: string);
     procedure PruneCoveredLocked(const ACoins: TQuoteCoinIDs);
     procedure ClearActiveLocked;
+    procedure CloseStore(const AStore: TStore);
     procedure ProcessRequest(const AReq: TQuoteRequest; AGen: Integer);
     procedure Publish(const AResult: TQuoteRefreshResult);
     procedure DeliverPending;
   public
-    constructor Create(AOwner: TQuoteRefresher; const ADbPath: string;
-      AFetch: TQuoteFetchFunc);
+    constructor Create(const ADbPath: string; AFetch: TQuoteFetchFunc);
     destructor Destroy; override;
+    property OnDone: TQuoteRefreshDoneEvent read FOnDone write FOnDone;
+    property IsBusy: Boolean read GetIsBusy;
     function RequestFull: Boolean;
+    { True — монета охвачена текущим запросом или поставлена в очередь. }
     function RequestCoin(const ACoinID: string): Boolean;
-    function IsBusy: Boolean;
-    function InFetch: Boolean;
-    procedure Detach;
     procedure Cancel;
   protected
     procedure Execute; override;
   end;
+
+implementation
 
 resourcestring
   rsQuoteFetchFailed = 'не удалось получить котировки';
@@ -112,17 +96,15 @@ begin
   Result := Copy(ACoins, 0, Length(ACoins));
 end;
 
-{ TQuoteWorker }
+{ TQuoteRefresher }
 
-constructor TQuoteWorker.Create(AOwner: TQuoteRefresher; const ADbPath: string;
-  AFetch: TQuoteFetchFunc);
+constructor TQuoteRefresher.Create(const ADbPath: string; AFetch: TQuoteFetchFunc);
 begin
   inherited Create(True);
-  FOwner := AOwner;
   FDbPath := ADbPath;
   FFetch := AFetch;
+  FOnDone := nil;
   FCrit := TCriticalSection.Create;
-  FNotifyCrit := TCriticalSection.Create;
   FEvent := TEvent.Create(nil, True, False, '');
   FQueue := nil;
   FActive := False;
@@ -132,20 +114,49 @@ begin
   FActiveGen := -1;
   FGeneration := 0;
   FInFetch := False;
+  FDetached := False;
   FPending := nil;
   FreeOnTerminate := False;
   Start;
 end;
 
-destructor TQuoteWorker.Destroy;
+destructor TQuoteRefresher.Destroy;
 begin
+  if FDetached then
+  begin
+    TThread.RemoveQueuedEvents(Self);
+    FEvent.Free;
+    FCrit.Free;
+    inherited Destroy;
+    Exit;
+  end;
+  Cancel;
+  if InFetch then
+  begin
+    FDetached := True;
+    FCrit.Enter;
+    try
+      FOnDone := nil;
+      FPending := nil;
+    finally
+      FCrit.Leave;
+    end;
+    TThread.RemoveQueuedEvents(Self);
+    FreeOnTerminate := True;
+    Terminate;
+    FEvent.SetEvent;
+    Exit;
+  end;
+  Terminate;
+  FEvent.SetEvent;
+  WaitFor;
+  TThread.RemoveQueuedEvents(Self);
   FEvent.Free;
-  FNotifyCrit.Free;
   FCrit.Free;
   inherited Destroy;
 end;
 
-procedure TQuoteWorker.ClearActiveLocked;
+procedure TQuoteRefresher.ClearActiveLocked;
 begin
   FActive := False;
   FActiveCoins := nil;
@@ -153,7 +164,27 @@ begin
   FActiveGen := -1;
 end;
 
-function TQuoteWorker.CoinCoveredLocked(const ACoinID: string): Boolean;
+procedure TQuoteRefresher.CloseStore(const AStore: TStore);
+begin
+  if Assigned(AStore) then
+  begin
+    try
+      AStore.Close;
+    except
+    end;
+  end;
+end;
+
+procedure TQuoteRefresher.AddRequestLocked(AKind: TQuoteRequestKind;
+  const ACoinID: string);
+begin
+  SetLength(FQueue, Length(FQueue) + 1);
+  FQueue[High(FQueue)].Kind := AKind;
+  FQueue[High(FQueue)].CoinID := ACoinID;
+  FEvent.SetEvent;
+end;
+
+function TQuoteRefresher.CoinCoveredLocked(const ACoinID: string): Boolean;
 var
   I: Integer;
 begin
@@ -170,7 +201,7 @@ begin
   Result := False;
 end;
 
-procedure TQuoteWorker.PruneCoveredLocked(const ACoins: TQuoteCoinIDs);
+procedure TQuoteRefresher.PruneCoveredLocked(const ACoins: TQuoteCoinIDs);
 var
   I: Integer;
   Keep: TQuoteRequests;
@@ -187,7 +218,7 @@ begin
   FQueue := Keep;
 end;
 
-function TQuoteWorker.IsCurrent(AGen: Integer): Boolean;
+function TQuoteRefresher.IsCurrent(AGen: Integer): Boolean;
 begin
   FCrit.Enter;
   try
@@ -197,17 +228,7 @@ begin
   end;
 end;
 
-function TQuoteWorker.IsBusy: Boolean;
-begin
-  FCrit.Enter;
-  try
-    Result := FActive or (Length(FQueue) > 0);
-  finally
-    FCrit.Leave;
-  end;
-end;
-
-function TQuoteWorker.InFetch: Boolean;
+function TQuoteRefresher.InFetch: Boolean;
 begin
   FCrit.Enter;
   try
@@ -217,33 +238,35 @@ begin
   end;
 end;
 
-procedure TQuoteWorker.Detach;
+function TQuoteRefresher.GetIsBusy: Boolean;
 begin
   FCrit.Enter;
   try
-    FOwner := nil;
+    Result := FActive or (Length(FQueue) > 0);
   finally
     FCrit.Leave;
   end;
 end;
 
-function TQuoteWorker.RequestFull: Boolean;
+function TQuoteRefresher.RequestFull: Boolean;
+var
+  I: Integer;
 begin
   FCrit.Enter;
   try
-    if FActive or (Length(FQueue) > 0) then
+    if FActive and (FActiveKind = qrkFull) then
       Exit(False);
-    SetLength(FQueue, 1);
-    FQueue[0].Kind := qrkFull;
-    FQueue[0].CoinID := '';
-    FEvent.SetEvent;
+    for I := 0 to High(FQueue) do
+      if FQueue[I].Kind = qrkFull then
+        Exit(False);
+    AddRequestLocked(qrkFull, '');
     Result := True;
   finally
     FCrit.Leave;
   end;
 end;
 
-function TQuoteWorker.RequestCoin(const ACoinID: string): Boolean;
+function TQuoteRefresher.RequestCoin(const ACoinID: string): Boolean;
 begin
   if Trim(ACoinID) = '' then
     Exit(False);
@@ -251,17 +274,14 @@ begin
   try
     if CoinCoveredLocked(ACoinID) then
       Exit(True);
-    SetLength(FQueue, Length(FQueue) + 1);
-    FQueue[High(FQueue)].Kind := qrkCoin;
-    FQueue[High(FQueue)].CoinID := ACoinID;
-    FEvent.SetEvent;
+    AddRequestLocked(qrkCoin, ACoinID);
     Result := True;
   finally
     FCrit.Leave;
   end;
 end;
 
-procedure TQuoteWorker.Cancel;
+procedure TQuoteRefresher.Cancel;
 begin
   FCrit.Enter;
   try
@@ -273,7 +293,7 @@ begin
   end;
 end;
 
-function TQuoteWorker.PopRequest(out AReq: TQuoteRequest;
+function TQuoteRefresher.PopRequest(out AReq: TQuoteRequest;
   out AGen: Integer): Boolean;
 var
   I: Integer;
@@ -298,36 +318,38 @@ begin
   end;
 end;
 
-procedure TQuoteWorker.Publish(const AResult: TQuoteRefreshResult);
+procedure TQuoteRefresher.Publish(const AResult: TQuoteRefreshResult);
 begin
-  FNotifyCrit.Enter;
+  FCrit.Enter;
   try
     SetLength(FPending, Length(FPending) + 1);
     FPending[High(FPending)] := AResult;
   finally
-    FNotifyCrit.Leave;
+    FCrit.Leave;
   end;
   TThread.Queue(Self, @DeliverPending);
 end;
 
-procedure TQuoteWorker.DeliverPending;
+procedure TQuoteRefresher.DeliverPending;
 var
   List: array of TQuoteRefreshResult;
+  Handler: TQuoteRefreshDoneEvent;
   I: Integer;
 begin
-  FNotifyCrit.Enter;
+  FCrit.Enter;
   try
     List := FPending;
     FPending := nil;
+    Handler := FOnDone;
   finally
-    FNotifyCrit.Leave;
+    FCrit.Leave;
   end;
-  for I := 0 to High(List) do
-    if Assigned(FOwner) and Assigned(FOwner.OnDone) then
-      FOwner.OnDone(List[I]);
+  if Assigned(Handler) then
+    for I := 0 to High(List) do
+      Handler(List[I]);
 end;
 
-procedure TQuoteWorker.ProcessRequest(const AReq: TQuoteRequest; AGen: Integer);
+procedure TQuoteRefresher.ProcessRequest(const AReq: TQuoteRequest; AGen: Integer);
 var
   Store: TStore;
   Used: TCoinRefs;
@@ -351,12 +373,7 @@ begin
         Store.Open(FDbPath);
         Used := Store.ListUsedCoins;
       finally
-        try
-          Store.Close;
-        except
-        end;
-        Store.Free;
-        Store := nil;
+        CloseStore(Store);
       end;
       SetLength(UsedIDs, Length(Used));
       for I := 0 to High(Used) do
@@ -477,10 +494,7 @@ begin
       if not IsCurrent(AGen) then
         Exit;
       if Length(ToSave) > 0 then
-      begin
-        Store := TStore.Create;
         Store.Open(FDbPath);
-      end;
       Current := False;
       FCrit.Enter;
       try
@@ -488,7 +502,7 @@ begin
         begin
           Current := True;
           try
-            if Assigned(Store) then
+            if Length(ToSave) > 0 then
               Store.SaveQuotes(ToSave);
           except
             on E: Exception do
@@ -502,15 +516,7 @@ begin
       finally
         FCrit.Leave;
       end;
-      if Assigned(Store) then
-      begin
-        try
-          Store.Close;
-        except
-        end;
-        Store.Free;
-        Store := nil;
-      end;
+      CloseStore(Store);
       if Current then
         Publish(Res);
     except
@@ -523,18 +529,12 @@ begin
       end;
     end;
   finally
-    if Assigned(Store) then
-    begin
-      try
-        Store.Close;
-      except
-      end;
-      Store.Free;
-    end;
+    CloseStore(Store);
+    Store.Free;
   end;
 end;
 
-procedure TQuoteWorker.Execute;
+procedure TQuoteRefresher.Execute;
 var
   Req: TQuoteRequest;
   Gen: Integer;
@@ -559,64 +559,6 @@ begin
       end;
     end;
   end;
-end;
-
-{ TQuoteRefresher }
-
-constructor TQuoteRefresher.Create(const ADbPath: string; AFetch: TQuoteFetchFunc);
-begin
-  inherited Create;
-  FDbPath := ADbPath;
-  FFetch := AFetch;
-  FOnDone := nil;
-  FWorker := TQuoteWorker.Create(Self, ADbPath, AFetch);
-end;
-
-destructor TQuoteRefresher.Destroy;
-var
-  Worker: TQuoteWorker;
-begin
-  if Assigned(FWorker) then
-  begin
-    Worker := TQuoteWorker(FWorker);
-    FWorker := nil;
-    Worker.Cancel;
-    if Worker.InFetch then
-    begin
-      Worker.Detach;
-      Worker.FreeOnTerminate := True;
-      Worker.Terminate;
-      Worker.FEvent.SetEvent;
-    end
-    else
-    begin
-      Worker.Terminate;
-      Worker.FEvent.SetEvent;
-      Worker.WaitFor;
-      Worker.Free;
-    end;
-  end;
-  inherited Destroy;
-end;
-
-function TQuoteRefresher.GetIsBusy: Boolean;
-begin
-  Result := TQuoteWorker(FWorker).IsBusy;
-end;
-
-function TQuoteRefresher.RequestFull: Boolean;
-begin
-  Result := TQuoteWorker(FWorker).RequestFull;
-end;
-
-function TQuoteRefresher.RequestCoin(const ACoinID: string): Boolean;
-begin
-  Result := TQuoteWorker(FWorker).RequestCoin(ACoinID);
-end;
-
-procedure TQuoteRefresher.Cancel;
-begin
-  TQuoteWorker(FWorker).Cancel;
 end;
 
 end.
